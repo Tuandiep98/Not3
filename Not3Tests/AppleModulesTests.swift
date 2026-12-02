@@ -76,6 +76,32 @@ final class AppleModulesTests: XCTestCase {
         _ = container
     }
 
+    func testPickedMomentLandsInTodaysJournal() throws {
+        let container = Persistence.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let now = at(16)
+        let yesterday = DayClock.calendar.date(byAdding: .day, value: -1, to: at(7))!
+
+        // Afternoon moment of today: at its own time.
+        XCTAssertTrue(JournalSuggestions.add(title: "Cà phê với Lan", date: DateInterval(start: at(14), duration: 600),
+                                             in: context, now: now))
+        // Yesterday's workout: added now, its day kept in the text.
+        XCTAssertTrue(JournalSuggestions.add(title: "Chạy bộ", date: DateInterval(start: yesterday, duration: 1800),
+                                             in: context, now: now))
+        XCTAssertFalse(JournalSuggestions.add(title: "Chạy bộ", date: DateInterval(start: yesterday, duration: 1800),
+                                              in: context, now: now), "same moment twice")
+        // No title from the system: still added.
+        XCTAssertTrue(JournalSuggestions.add(title: "  ", date: nil, in: context, now: at(16, 1)))
+
+        let lines = JournalService.collect(in: context, now: at(16, 5)).map(\.line)
+        XCTAssertEqual(lines, [
+            "• Gợi ý nhật ký · Cà phê với Lan",
+            "• Gợi ý nhật ký · Chạy bộ (\(DayClock.dayMonth(yesterday)))",
+            "• Gợi ý nhật ký · \(JournalSuggestions.untitled)",
+        ])
+        _ = container
+    }
+
     func testServerPullLeavesDeviceSourcesAlone() {
         XCTAssertEqual(ExternalSource.server, [.github, .jira])
         for source in LocalModule.all {

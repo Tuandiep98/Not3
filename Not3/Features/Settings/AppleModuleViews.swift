@@ -367,7 +367,7 @@ struct JournalSuggestionsSettingsView: View {
                 ModuleHeader(source: .journal, status: "Đang bật")
                 MomentPickerButton()
             } footer: {
-                Text("iPhone gợi ý các khoảnh khắc: bài tập, nơi đã đến, ảnh, bài hát, người bạn gặp. Not3 chỉ nhận khoảnh khắc bạn chọn, rồi ghi thành việc đã làm và vào Nhật ký. Nút này cũng có ở Hôm nay → Buổi sáng.")
+                Text("iPhone gợi ý các khoảnh khắc: bài tập, nơi đã đến, ảnh, bài hát, người bạn gặp. Not3 chỉ nhận khoảnh khắc bạn chọn, rồi ghi vào Nhật ký hôm nay (khoảnh khắc của ngày trước cũng vào hôm nay, kèm ngày gốc). Nút này cũng có ở Hôm nay → Khoảnh khắc.")
             }
 
             Section("7 ngày qua") {

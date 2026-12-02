@@ -523,7 +523,7 @@ Trong Supabase Dashboard, bật provider **Apple** ở Authentication → Provid
 - [x] CI: Xcode Cloud (build khi push nhánh `release/*`); đã gỡ GitHub Actions — test Edge Functions chạy tay bằng `deno test`
 - [x] Sửa việc (chạm vào việc ở Hôm nay, hoặc **+**): tiêu đề, loại, Hôm nay / Chọn giờ / Hộp chờ, thời lượng, lặp lại
 - [x] **Hộp chờ** (`tasks.someday`): việc chưa có ngày, không nhắc giờ, không hiện ở Hôm nay / widget. Lúc check-in được gợi ý cho buổi chiều. Vuốt "Hộp chờ" ở Hôm nay; menu ở header "Việc hôm nay" để dời hết việc tồn sang mai hoặc vào hộp chờ
-- [x] **Việc lặp lại** (`TaskSeries`, `Services/Recurrence.swift`): hằng ngày / ngày thường / các thứ trong tuần / ngày N hằng tháng. App tự tạo việc mỗi ngày (lúc mở app, khi refresh nền); lần trước chưa xong thì tự huỷ để không dồn lại. Bảng `task_series` trên Supabase chỉ để sao lưu. Quản lý ở Cài đặt → Việc lặp lại
+- [x] **Việc lặp lại** (`TaskSeries`, `Services/Recurrence.swift`): hằng ngày / ngày thường / các thứ trong tuần / ngày N hằng tháng. App tự tạo việc mỗi ngày (lúc mở app, khi refresh nền); lần trước chưa xong thì tự huỷ để không dồn lại. Tuỳ chọn **ngày kết thúc** (`end_day`). Vuốt "Huỷ" một lần lặp → hỏi "Chỉ lần này" / "Huỷ cả chuỗi lặp lại" (dừng chuỗi + huỷ lần còn mở, không còn thông báo). Bảng `task_series` trên Supabase chỉ để sao lưu. Quản lý ở **Thư mục → Việc của tôi** (mọi việc tự tạo: chuỗi lặp + việc đang mở) hoặc Cài đặt → Việc lặp lại
 - [ ] TestFlight 10–20 người (cần Team ID, APNs, Supabase — xem `CAN_BO_SUNG.md`)
 
 **Giai đoạn 2 — AI DeepSeek** (code xong, chờ API key)
@@ -587,7 +587,7 @@ Trong Supabase Dashboard, bật provider **Apple** ở Authentication → Provid
 - [x] Lịch: chọn lịch được đọc, mặc định "Ghi kế hoạch vào lịch"
 - [x] Lời nhắc (`RemindersService`): đến hạn hôm nay → việc, chưa có ngày → Hộp chờ (tuỳ chọn), tick hai chiều (bên sửa sau thắng), xoá lời nhắc → huỷ việc, lời nhắc tick trong app Lời nhắc → Nhật ký; chọn danh sách
 - [x] Sức khỏe (`HealthService`, chỉ đọc): bài tập ("Chạy bộ 32 phút · 5,1 km"), chánh niệm, đạt mục tiêu bước → việc đã làm có icon trái tim; giấc ngủ đêm qua (gộp iPhone + Watch) vào Nhật ký; mục Sức khỏe trong Tổng kết tuần
-- [x] Gợi ý nhật ký (`JournalSuggestions`): nút "Thêm khoảnh khắc" ở Buổi sáng → picker iOS → việc đã làm + Nhật ký
+- [x] Gợi ý nhật ký (`JournalSuggestions`): mục "Khoảnh khắc" ở Hôm nay (cả ngày) → picker iOS → Nhật ký hôm nay. Khoảnh khắc của ngày trước được ghi vào hôm nay, kèm ngày gốc ("Chạy bộ (30/11)")
 - [x] Bộ lọc Focus (`TaskFocusFilter`): chọn loại việc cho từng Focus, lọc Hôm nay + widget
 - [x] State of Mind (`HealthService.recordStateOfMind`): Cài đặt → Sức khỏe → "Ghi cảm nhận vào Sức khỏe" (tắt sẵn, xin quyền ghi riêng). Check-in trưa → cảm xúc lúc đó, Khép lại hôm nay → tâm trạng cả ngày; chỉ ghi mức độ (valence + 1 nhãn), không ghi tên việc. `NSHealthUpdateUsageDescription` có trong Info.plist (ITMS-90683)
 

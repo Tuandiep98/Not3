@@ -121,9 +121,10 @@ struct CheckInWidgetView: View {
                 ForEach(morning.suffix(3)) { item in
                     HStack(spacing: 8) {
                         SourceMark(source: item.source, size: 13)
+                        // Time first: the title gets the rest of the line.
+                        Text(WFormat.time(item.time)).font(.caption.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
                         Text(item.title).font(.subheadline.weight(.medium)).lineLimit(1).privateContent()
-                        Spacer(minLength: 4)
-                        Text(WFormat.time(item.time)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        Spacer(minLength: 0)
                     }
                 }
                 if morning.count > 3 {

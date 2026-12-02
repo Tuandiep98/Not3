@@ -18,6 +18,9 @@ struct TaskEditorSheet: View {
     @State private var duration: Int?
     @State private var repeatChoice: RepeatChoice = .never
     @State private var weeklyDays: Set<Int> = [Recurrence.weekday(of: Date())]
+    @State private var hasEnd = false
+    @State private var endDay = DayClock.calendar.date(byAdding: .month, value: 1, to: Date()) ?? Date()
+    @State private var isConfirmingCancel = false
     @State private var didLoad = false
     @State private var editingCategory: ChipEdit?
     @FocusState private var titleFocused: Bool
@@ -106,12 +109,27 @@ struct TaskEditorSheet: View {
                     repeatSection
                 }
 
-                if task != nil {
+                if let task {
                     Section {
                         Button("Huỷ việc này", role: .destructive) {
-                            if let task { TaskActions.cancel(task) }
-                            try? context.save()
-                            dismiss()
+                            if TaskActions.activeSeries(of: task, in: context) != nil {
+                                isConfirmingCancel = true
+                            } else {
+                                TaskActions.cancel(task)
+                                try? context.save()
+                                dismiss()
+                            }
+                        }
+                        if let series, series.isActive {
+                            Button("Dừng lặp lại", role: .destructive) {
+                                RecurrenceService.stop(series)
+                                repeatChoice = .never
+                                try? context.save()
+                            }
+                        }
+                    } footer: {
+                        if let series, series.isActive {
+                            Text("Dừng lặp lại: từ mai không tạo việc và thông báo mới, việc hôm nay vẫn giữ.")
                         }
                     }
                 }
@@ -129,6 +147,10 @@ struct TaskEditorSheet: View {
                 }
             }
             .onAppear(perform: load)
+            .seriesCancelDialog(Binding(
+                get: { isConfirmingCancel ? task : nil },
+                set: { if $0 == nil { isConfirmingCancel = false } }
+            )) { dismiss() }
         }
         .presentationDetents([.large])
     }
@@ -154,12 +176,24 @@ struct TaskEditorSheet: View {
                     }
                 }
             }
+            if rule != nil {
+                Toggle("Ngày kết thúc", isOn: $hasEnd.animation())
+                if hasEnd {
+                    DatePicker("Lặp đến hết ngày", selection: $endDay, in: firstAllowedEnd..., displayedComponents: .date)
+                }
+            }
         } footer: {
             if let rule {
                 let time = when == .at ? " lúc \(DayClock.time(date))" : ""
-                Text("\(rule.label)\(time). Lần trước chưa xong sẽ tự huỷ khi tới lần mới.")
+                let end = hasEnd ? ", đến hết \(DayClock.dayMonth(endDay))" : ""
+                Text("\(rule.label)\(time)\(end). Lần trước chưa xong sẽ tự huỷ khi tới lần mới.")
             }
         }
+    }
+
+    /// The series cannot end before it starts (the planned day, else today).
+    private var firstAllowedEnd: Date {
+        DayClock.startOfDay(when == .at ? max(date, Date()) : Date())
     }
 
     private var rule: Recurrence? {
@@ -203,6 +237,10 @@ struct TaskEditorSheet: View {
             case .weekly(let days): repeatChoice = .weekly; weeklyDays = days
             case .monthly: repeatChoice = .monthly
             }
+            if let end = series.endDay {
+                hasEnd = true
+                endDay = end
+            }
         }
     }
 
@@ -242,12 +280,15 @@ struct TaskEditorSheet: View {
         if task.calendarEventId != nil, task.plannedAt != nil { CalendarService.shared.writePlan(task) }
 
         if when != .someday, let rule {
+            let end = hasEnd ? DayClock.startOfDay(max(endDay, firstAllowedEnd)) : nil
             if let series {
                 series.rule = rule
                 series.isActive = true
+                series.endDay = end
                 RecurrenceService.apply(task: task, to: series)
             } else {
-                _ = RecurrenceService.makeRepeating(task, rule: rule, addToCalendar: task.calendarEventId != nil, in: context)
+                let series = RecurrenceService.makeRepeating(task, rule: rule, addToCalendar: task.calendarEventId != nil, in: context)
+                series.endDay = end
             }
         } else if let series, series.isActive {
             RecurrenceService.stop(series)

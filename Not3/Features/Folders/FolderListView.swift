@@ -8,6 +8,7 @@ struct FolderListView: View {
     @Query(sort: \Folder.sortOrder) private var folders: [Folder]
     @Query private var notes: [Note]
     @Query private var tasks: [TaskItem]
+    @Query private var series: [TaskSeries]
 
     @State private var searchText = ""
     @State private var isAddingFolder = false
@@ -64,6 +65,10 @@ struct FolderListView: View {
             }
             NavigationLink(value: Route.backlog) {
                 FolderRow(title: "Hộp chờ", systemImage: "tray", count: TodayList.backlog(tasks).count)
+            }
+            NavigationLink(value: Route.myTasks) {
+                FolderRow(title: "Việc của tôi", systemImage: "person.crop.circle.badge.checkmark",
+                          count: MyTasks.count(series: series, tasks: tasks))
             }
             NavigationLink(value: Route.summary) {
                 FolderRow(title: "Tổng kết tuần", systemImage: "chart.bar", countText: "\(meaningfulDays)/7")

@@ -45,6 +45,8 @@ struct RootView: View {
             TodayView()
         case .backlog:
             BacklogView()
+        case .myTasks:
+            MyTasksView()
         case .summary:
             WeeklySummaryView()
         case .activityDay(let day):

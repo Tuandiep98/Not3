@@ -316,6 +316,8 @@ final class TaskSeries {
     var durationMinutes: Int?
     var ruleRaw: String = "daily"
     var startDay: Date = Date()
+    /// Last day with an occurrence (inclusive); nil = repeats until stopped.
+    var endDay: Date?
     var isActive: Bool = true
     var addToCalendar: Bool = false
     /// Last day an occurrence was created, so a deleted occurrence is not recreated.
@@ -334,6 +336,12 @@ final class TaskSeries {
     var rule: Recurrence {
         get { Recurrence(rawValue: ruleRaw) ?? .daily }
         set { ruleRaw = newValue.rawValue; touch() }
+    }
+
+    /// Past its end day: nothing more to create.
+    func hasEnded(on day: Date) -> Bool {
+        guard let endDay else { return false }
+        return DayClock.startOfDay(day) > DayClock.startOfDay(endDay)
     }
 
     func touch() {

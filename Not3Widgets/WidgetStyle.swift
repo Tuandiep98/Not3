@@ -105,6 +105,15 @@ enum WFormat {
         date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
     }
 
+    /// Time put in front of a task's title: "14:00" today, "30/11" for an earlier / later day
+    /// (its time would not fit), nil without a time.
+    static func when(_ task: WidgetSnapshot.TaskRow, now: Date = Date()) -> String? {
+        guard let planned = task.plannedAt else { return nil }
+        return Calendar.current.isDate(planned, inSameDayAs: now)
+            ? time(planned)
+            : planned.formatted(.dateTime.day().month(.defaultDigits))
+    }
+
     static func detail(_ task: WidgetSnapshot.TaskRow, now: Date = Date()) -> String {
         var parts: [String] = []
         if let planned = task.plannedAt {

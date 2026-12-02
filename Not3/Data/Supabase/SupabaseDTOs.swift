@@ -84,14 +84,34 @@ struct TaskSeriesRecord: Encodable, Sendable {
     let durationMinutes: Int?
     let rule: String
     let startDay: String
+    let endDay: String?
     let isActive: Bool
     let addToCalendar: Bool
     let updatedAt: Date
 
     enum CodingKeys: String, CodingKey {
         case id, userId = "user_id", title, chips, hour, minute
-        case durationMinutes = "duration_minutes", rule, startDay = "start_day"
+        case durationMinutes = "duration_minutes", rule, startDay = "start_day", endDay = "end_day"
         case isActive = "is_active", addToCalendar = "add_to_calendar", updatedAt = "updated_at"
+    }
+
+    /// `end_day` only when set: a server without migration task_series_end_day still takes the
+    /// rest (a failed series upsert would hold back every task behind it).
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(userId, forKey: .userId)
+        try c.encode(title, forKey: .title)
+        try c.encode(chips, forKey: .chips)
+        try c.encode(hour, forKey: .hour)
+        try c.encode(minute, forKey: .minute)
+        try c.encode(durationMinutes, forKey: .durationMinutes)
+        try c.encode(rule, forKey: .rule)
+        try c.encode(startDay, forKey: .startDay)
+        try c.encodeIfPresent(endDay, forKey: .endDay)
+        try c.encode(isActive, forKey: .isActive)
+        try c.encode(addToCalendar, forKey: .addToCalendar)
+        try c.encode(updatedAt, forKey: .updatedAt)
     }
 
     init(_ series: TaskSeries, userId: UUID) {
@@ -104,6 +124,7 @@ struct TaskSeriesRecord: Encodable, Sendable {
         durationMinutes = series.durationMinutes
         rule = series.ruleRaw
         startDay = DayClock.isoDay(series.startDay)
+        endDay = series.endDay.map(DayClock.isoDay)
         isActive = series.isActive
         addToCalendar = series.addToCalendar
         updatedAt = series.updatedAt
@@ -126,7 +147,7 @@ struct CheckInRecord: Encodable, Sendable {
     }
 
     /// Writes `mood_label` as null too: rows in one upsert must have the same keys.
-    func encode(to encoder: Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(userId, forKey: .userId)

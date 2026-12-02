@@ -20,6 +20,8 @@ struct TodayView: View {
     @State private var highlighted: UUID?
     /// What the last pull to refresh could not sync ("Jira: Cần đăng nhập lại"); nil = all good.
     @State private var refreshProblem: String?
+    /// Occurrence of a repeating task being cancelled: "Chỉ lần này" or the whole series.
+    @State private var cancellingOccurrence: TaskItem?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -94,11 +96,25 @@ struct TodayView: View {
                         TimelineRow(row: row)
                     }
                 }
-                if journalModuleOn && JournalSuggestions.isSupported {
-                    MomentPickerButton()
-                }
             }
             .headerProminence(.increased)
+
+            if journalModuleOn && JournalSuggestions.isSupported {
+                // Own section, any time of day: a moment picked in the afternoon (or one from an
+                // earlier day, added as today's) shows up right here instead of nowhere.
+                Section {
+                    ForEach(moments) { row in
+                        TimelineRow(row: row)
+                    }
+                    MomentPickerButton()
+                } header: {
+                    Text("Khoảnh khắc")
+                } footer: {
+                    if !moments.isEmpty {
+                        Text("Đã ghi vào Nhật ký \(DayClock.dayMonth(now)).")
+                    }
+                }
+            }
 
             Section {
                 if todayTasks.isEmpty {
@@ -121,7 +137,11 @@ struct TodayView: View {
                             .swipeActions {
                                 if task.status != .done {
                                     Button("Huỷ", systemImage: "xmark", role: .destructive) {
-                                        TaskActions.cancel(task)
+                                        if TaskActions.activeSeries(of: task, in: context) != nil {
+                                            cancellingOccurrence = task
+                                        } else {
+                                            TaskActions.cancel(task)
+                                        }
                                     }
                                     Button("Dời sang mai", systemImage: "arrow.turn.up.right") {
                                         Task {
@@ -171,6 +191,7 @@ struct TodayView: View {
             .headerProminence(.increased)
         }
         .listStyle(.insetGrouped)
+        .seriesCancelDialog($cancellingOccurrence)
         // Pull to refresh: the server pulls GitHub / Jira first, then the usual pass.
         .refreshable {
             let problem = await AppLifecycle.refreshNow()
@@ -395,9 +416,19 @@ struct TodayView: View {
         let start = DayClock.startOfDay(now)
         let noon = DayClock.noon(now)
         let external = externalItems
-            .filter { $0.occurredAt >= start && $0.occurredAt < noon }
+            .filter { $0.occurredAt >= start && $0.occurredAt < noon && $0.source != .journal }
             .map { TimelineRow.Model(id: $0.id.uuidString, title: $0.title, subtitle: "\($0.source.label) · \(DayClock.time($0.occurredAt))", systemImage: $0.source.systemImage, url: $0.url.flatMap(URL.init(string:)), source: $0.source, duration: $0.durationSeconds.map { ActivityStyle.duration(seconds: $0) }) }
         return external
+    }
+
+    /// Moments picked today from Apple's Journaling Suggestions (whole day).
+    private var moments: [TimelineRow.Model] {
+        let start = DayClock.startOfDay(now)
+        let end = DayClock.endOfDay(now)
+        return externalItems
+            .filter { $0.source == .journal && $0.occurredAt >= start && $0.occurredAt < end }
+            .map { TimelineRow.Model(id: $0.id.uuidString, title: $0.title, subtitle: DayClock.time($0.occurredAt),
+                                     systemImage: $0.source.systemImage, url: nil, source: $0.source) }
     }
 
     /// Open PRs / issues / tickets not linked, decided or ignored by a rule — from any day.

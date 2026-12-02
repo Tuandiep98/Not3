@@ -5,6 +5,7 @@ import SwiftUI
 enum Route: Hashable {
     case today
     case backlog
+    case myTasks
     case summary
     case activityDay(Date)
     case activityHistory

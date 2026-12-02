@@ -24,7 +24,14 @@ enum RecurrenceService {
         let today = DayClock.startOfDay(now)
         let all = (try? context.fetch(FetchDescriptor<TaskSeries>(predicate: #Predicate { $0.isActive }))) ?? []
         var created: [TaskItem] = []
-        for series in all where series.startDay <= today && series.rule.occurs(on: today) {
+        for series in all where series.startDay <= today {
+            // Past its end day: the series is over (shows as stopped in "Việc lặp lại").
+            if series.hasEnded(on: today) {
+                series.isActive = false
+                series.touch()
+                continue
+            }
+            guard series.rule.occurs(on: today) else { continue }
             if let last = series.lastGeneratedDay, last >= today { continue }
             let id: UUID? = series.id
             let occurrences = (try? context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.seriesId == id }))) ?? []
@@ -92,5 +99,33 @@ enum RecurrenceService {
     static func stop(_ series: TaskSeries) {
         series.isActive = false
         series.touch()
+    }
+
+    /// "Huỷ cả chuỗi": no new occurrences, and the ones still open (today's, a carried-over
+    /// one) are cancelled with their reminders and calendar events. Finished ones stay.
+    static func stopAndCancelOpen(_ series: TaskSeries, in context: ModelContext) {
+        stop(series)
+        let id: UUID? = series.id
+        let occurrences = (try? context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.seriesId == id }))) ?? []
+        for task in occurrences where task.status == .todo || task.status == .doing {
+            TaskActions.cancel(task)
+        }
+    }
+
+    /// Active series first (by time of day), then stopped ones.
+    static func sorted(_ all: [TaskSeries]) -> [TaskSeries] {
+        all.sorted { lhs, rhs in
+            if lhs.isActive != rhs.isActive { return lhs.isActive }
+            let l = (lhs.hour ?? 24) * 60 + (lhs.minute ?? 0), r = (rhs.hour ?? 24) * 60 + (rhs.minute ?? 0)
+            return (l, lhs.createdAt) < (r, rhs.createdAt)
+        }
+    }
+
+    /// "Hằng ngày · 07:00 · 25 phút · đến 31/12"
+    static func detail(_ series: TaskSeries) -> String {
+        let time = series.hour.map { String(format: "%02d:%02d", $0, series.minute ?? 0) }
+        let end = series.endDay.map { "đến \(DayClock.dayMonth($0))" }
+        return [series.rule.label, time, series.durationMinutes.map { "\($0) phút" }, end]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 }

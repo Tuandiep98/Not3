@@ -58,9 +58,10 @@ struct TodayWidgetView: View {
                     ForEach(s.morning.suffix(3)) { item in
                         HStack(spacing: 8) {
                             SourceMark(source: item.source, size: 12)
+                            // Time first: the title gets the rest of the line.
+                            Text(WFormat.time(item.time)).font(.caption2.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
                             Text(item.title).font(.footnote).lineLimit(1).privateContent()
-                            Spacer(minLength: 4)
-                            Text(WFormat.time(item.time)).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                            Spacer(minLength: 0)
                         }
                         .frame(height: 22)
                     }
@@ -105,6 +106,8 @@ struct TaskRowView: View {
                         Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                     } else {
                         Circle().strokeBorder(WStyle.ring, lineWidth: 1.6)
+                        // In progress: a dot in the ring instead of a "Đang làm" line.
+                        if task.status == "doing" { Circle().fill(WStyle.ring).padding(5) }
                     }
                 }
                 .frame(width: 20, height: 20)
@@ -114,18 +117,16 @@ struct TaskRowView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(task.isDone ? "Bỏ đánh dấu: \(task.title)" : "Đánh dấu xong: \(task.title)")
 
-            VStack(alignment: .leading, spacing: 0) {
-                Text(task.title)
+            // One line by default: the time sits in front of the title, so a long title can use a
+            // second line. Only a sent-back task needs a line of its own (why), and then the
+            // title keeps to one.
+            VStack(alignment: .leading, spacing: 1) {
+                titleText
                     .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
-                    .strikethrough(task.isDone)
-                    .foregroundStyle(task.isDone ? .secondary : .primary)
-                    .lineLimit(1)
+                    .lineLimit(task.reopenedReason == nil ? 2 : 1)
                     .privateContent()
                 if let reason = task.reopenedReason {
                     Text("↺ \(reason)").font(.caption2.weight(.medium)).foregroundStyle(.orange).lineLimit(1).privateContent()
-                } else {
-                    let detail = WFormat.detail(task, now: now)
-                    if !detail.isEmpty { Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
             Spacer(minLength: 2)
@@ -133,6 +134,16 @@ struct TaskRowView: View {
                 SourceMark(source: task.source, size: 12)
             }
         }
-        .frame(minHeight: compact ? 40 : 38)
+        .frame(minHeight: 34)
+    }
+
+    /// "14:00 Viết báo cáo": time (or the day, for another day) in front, in the accent colour.
+    private var titleText: Text {
+        let title = Text(task.title)
+            .strikethrough(task.isDone)
+            .foregroundStyle(task.isDone ? Color.secondary : Color.primary)
+        guard let when = WFormat.when(task, now: now) else { return title }
+        return Text(when).monospacedDigit().foregroundStyle(task.isDone ? Color.secondary : WStyle.ring)
+            + Text(" ") + title
     }
 }

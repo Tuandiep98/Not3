@@ -81,4 +81,34 @@ final class RecurrenceTests: XCTestCase {
         XCTAssertTrue(RecurrenceService.generateOccurrences(in: context, now: monday).isEmpty)
         XCTAssertEqual(RecurrenceService.generateOccurrences(in: context, now: day(1)).count, 1)
     }
+
+    func testEndDayIsTheLastOccurrenceThenTheSeriesStops() throws {
+        let container = Persistence.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let series = TaskSeries(title: "Uống thuốc", category: nil, rule: .daily, startDay: monday)
+        series.endDay = day(1)
+        context.insert(series)
+
+        XCTAssertEqual(RecurrenceService.generateOccurrences(in: context, now: monday).count, 1)
+        XCTAssertEqual(RecurrenceService.generateOccurrences(in: context, now: day(1)).count, 1, "end day itself still counts")
+        XCTAssertTrue(RecurrenceService.generateOccurrences(in: context, now: day(2)).isEmpty)
+        XCTAssertFalse(series.isActive, "past its end day the series shows as stopped")
+    }
+
+    func testStopAndCancelOpenEndsTheWholeSeries() throws {
+        let container = Persistence.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let series = TaskSeries(title: "Đọc sách", category: nil, rule: .daily, startDay: monday)
+        series.hour = 21
+        context.insert(series)
+        let done = try XCTUnwrap(RecurrenceService.generateOccurrences(in: context, now: monday).first)
+        done.status = .done
+        let today = try XCTUnwrap(RecurrenceService.generateOccurrences(in: context, now: day(1)).first)
+
+        RecurrenceService.stopAndCancelOpen(series, in: context)
+        XCTAssertFalse(series.isActive)
+        XCTAssertEqual(today.status, .cancelled, "today's open occurrence goes too")
+        XCTAssertEqual(done.status, .done, "finished ones stay")
+        XCTAssertTrue(RecurrenceService.generateOccurrences(in: context, now: day(2)).isEmpty)
+    }
 }

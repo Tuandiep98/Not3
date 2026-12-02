@@ -1,9 +1,10 @@
 import SwiftData
 import SwiftUI
 
-/// "Việc lặp lại" in Settings: every series, with a switch to pause it.
+/// "Việc lặp lại" in Settings: every series; tap to set an end day, stop or resume it.
 struct RecurringTasksView: View {
     @Query(sort: \TaskSeries.createdAt) private var series: [TaskSeries]
+    @State private var editing: TaskSeries?
 
     var body: some View {
         List {
@@ -15,36 +16,16 @@ struct RecurringTasksView: View {
                 )
             } else {
                 Section {
-                    ForEach(series) { item in
-                        SeriesRow(series: item)
+                    ForEach(RecurrenceService.sorted(series)) { item in
+                        Button { editing = item } label: { SeriesRow(series: item) }
+                            .foregroundStyle(.primary)
                     }
                 } footer: {
-                    Text("Tắt để dừng tạo việc mới. Việc đã tạo vẫn giữ nguyên.")
+                    Text("Dừng một việc để không tạo việc và thông báo mới. Việc đã xong vẫn giữ nguyên.")
                 }
             }
         }
         .navigationTitle("Việc lặp lại")
-    }
-}
-
-private struct SeriesRow: View {
-    @Bindable var series: TaskSeries
-
-    var body: some View {
-        Toggle(isOn: Binding(
-            get: { series.isActive },
-            set: { series.isActive = $0; series.touch() }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(series.title)
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .frame(minHeight: 44)
-    }
-
-    private var detail: String {
-        let time = series.hour.map { String(format: "%02d:%02d", $0, series.minute ?? 0) }
-        return [series.rule.label, time, series.durationMinutes.map { "\($0) phút" }].compactMap { $0 }.joined(separator: " · ")
+        .sheet(item: $editing) { SeriesSheet(series: $0) }
     }
 }
