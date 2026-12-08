@@ -40,5 +40,11 @@ struct Not3Shortcuts: AppShortcutsProvider {
             shortTitle: "Check-in",
             systemImageName: "clock"
         )
+        AppShortcut(
+            intent: TakeDayOffIntent(),
+            phrases: ["Take today off in \(.applicationName)", "Day off in \(.applicationName)"],
+            shortTitle: "Hôm nay nghỉ",
+            systemImageName: "beach.umbrella"
+        )
     }
 }

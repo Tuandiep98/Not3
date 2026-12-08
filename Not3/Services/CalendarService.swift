@@ -100,6 +100,68 @@ final class CalendarService {
             }
     }
 
+    // MARK: Working week ("Lịch làm việc")
+
+    /// Every event in the readable calendars, for learning the working week (`WorkSignals.calendar`
+    /// drops the noise: all-day, cancelled, declined, placeholders, leave).
+    func eventSamples(from start: Date, to end: Date) -> [CalendarEventSample] {
+        guard isAuthorized else { return [] }
+        let calendars = readableCalendars().filter { $0.type != .birthday }
+        guard !calendars.isEmpty else { return [] }
+        return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendars))
+            .map { event in
+                let others = (event.attendees ?? []).contains { !$0.isCurrentUser }
+                    || (event.organizer.map { !$0.isCurrentUser } ?? false)
+                return CalendarEventSample(
+                    title: event.title ?? "",
+                    start: event.startDate,
+                    end: event.endDate,
+                    isAllDay: event.isAllDay,
+                    calendarId: event.calendar.calendarIdentifier,
+                    calendarTitle: event.calendar.title,
+                    hasOthers: others,
+                    isDeclined: event.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined,
+                    isCancelled: event.status == .canceled,
+                    isHolidayCalendar: Self.isHolidayCalendar(event.calendar)
+                )
+            }
+    }
+
+    /// "calendar:<id>" → "Lịch · Công việc", for "Nguồn dữ liệu" in Cài đặt → Lịch làm việc.
+    func signalLabels() -> [String: String] {
+        Dictionary(calendars().map { ("calendar:\($0.calendarIdentifier)", "Lịch · \($0.title)") },
+                   uniquingKeysWith: { first, _ in first })
+    }
+
+    /// All-day events and events of 4 hours or more on `day`, in every calendar (a holiday
+    /// calendar left out of the morning chips still says the day is off).
+    func longEvents(on day: Date) -> [DayEventSample] {
+        guard isAuthorized else { return [] }
+        let calendars = self.calendars().filter { $0.type != .birthday }
+        guard !calendars.isEmpty else { return [] }
+        let start = DayClock.startOfDay(day)
+        let end = DayClock.endOfDay(day)
+        return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendars))
+            .filter { event in
+                event.status != .canceled
+                    && (event.isAllDay || event.endDate.timeIntervalSince(event.startDate) >= 4 * 3600)
+            }
+            .map { DayEventSample(title: $0.title ?? "", isHolidayCalendar: Self.isHolidayCalendar($0.calendar)) }
+    }
+
+    /// Timed events of `day` in the readable calendars, for placing the check-in.
+    func meetingIntervals(on day: Date) -> [BusyInterval] {
+        meetings(from: DayClock.startOfDay(day), to: DayClock.endOfDay(day))
+            .map { BusyInterval(start: $0.start, end: $0.end, title: $0.title) }
+    }
+
+    /// Subscribed holiday calendars ("Ngày lễ ở Việt Nam", "Vietnamese Holidays").
+    private static func isHolidayCalendar(_ calendar: EKCalendar) -> Bool {
+        guard calendar.type == .subscription else { return false }
+        let title = calendar.title.lowercased()
+        return title.contains("holiday") || title.contains("lễ") || title.contains("ngày nghỉ")
+    }
+
     /// What already fills the rest of `day`: meetings in the readable calendars plus open tasks
     /// planned that day (30 minutes when they have no duration). `excluding` is the task being moved.
     func busyIntervals(on day: Date, tasks: [TaskItem], excluding: UUID? = nil) -> [BusyInterval] {

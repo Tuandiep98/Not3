@@ -246,6 +246,10 @@ final class TaskItem {
     var postponeCount: Int = 0
     /// Last "Vẫn làm" answer to "Vẫn muốn làm?": counts carried-over days from here.
     var keptAt: Date?
+    /// Planned day of a plan the app moved on by itself (a day closed automatically): not a
+    /// "dời" (`postponeCount` stays), but its days still count toward "Vẫn muốn làm?".
+    /// Cleared when the user reschedules it.
+    var carriedSince: Date?
 
     var coping: CopingPlan? {
         get { copingRaw.flatMap(CopingPlan.init(rawValue:)) }
@@ -367,10 +371,16 @@ final class CheckIn {
     var closedAt: Date?
     var dayMoodRaw: String?
     var dayMoodLabel: String?
+    /// Closed by the app the next morning because nobody did ("Lịch làm việc"): no feeling recorded.
+    var autoClosed: Bool = false
 
     init(day: Date) {
         self.day = day
     }
+
+    /// Checked in: a feeling, or an afternoon plan ("Dùng gợi ý" on the notification saves the
+    /// plan without asking how the morning felt).
+    var isDone: Bool { mood != nil || !afternoonTaskIds.isEmpty }
 
     var mood: Mood? {
         get { moodRaw.flatMap(Mood.init(rawValue:)) }

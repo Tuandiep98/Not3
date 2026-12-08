@@ -29,6 +29,7 @@ enum TaskActions {
             next = DayClock.calendar.date(byAdding: .day, value: 1, to: next) ?? next
         }
         task.plannedAt = next
+        task.carriedSince = nil
         task.status = .todo
         task.postponeCount += 1
         if let sentence = task.ifThenSentence {
@@ -43,6 +44,7 @@ enum TaskActions {
     static func moveToBacklog(_ task: TaskItem) {
         task.isSomeday = true
         task.plannedAt = nil
+        task.carriedSince = nil
         task.ifThenSentence = nil
         if task.status == .doing { task.status = .todo }
         task.touch()
@@ -54,6 +56,7 @@ enum TaskActions {
     static func schedule(_ task: TaskItem, at date: Date?, serverPushActive: Bool) async {
         task.isSomeday = false
         task.plannedAt = date
+        task.carriedSince = nil
         task.ifThenSentence = nil
         if task.status == .done || task.status == .cancelled { task.status = .todo }
         task.touch()
@@ -103,6 +106,7 @@ enum TaskActions {
     /// Same day, new time: reminders, calendar event and the if–then sentence follow.
     static func reschedule(_ task: TaskItem, to date: Date, serverPushActive: Bool, now: Date = Date()) async {
         task.plannedAt = date
+        task.carriedSince = nil
         task.isSomeday = false
         if task.status != .doing { task.status = .todo }
         task.postponeCount += 1

@@ -58,4 +58,13 @@ final class TodayListTests: XCTestCase {
         XCTAssertEqual(before, ["A", "B"])
         XCTAssertEqual(after, ["A", "B"], "ticked task keeps its place")
     }
+
+    func testCarriedOverByTheAppStillCountsItsDays() {
+        let rolled = TaskItem(title: "Viết test", category: nil, plannedAt: today, durationMinutes: nil, source: .manual)
+        rolled.carriedSince = DayClock.calendar.date(byAdding: .day, value: -3, to: DayClock.startOfDay(today))
+        XCTAssertTrue(TodayList.isStale(rolled, now: today), "Moved on by itself: not a \"dời\", but its days still count")
+        XCTAssertEqual(rolled.postponeCount, 0)
+        let fresh = TaskItem(title: "Viết test", category: nil, plannedAt: today, durationMinutes: nil, source: .manual)
+        XCTAssertFalse(TodayList.isStale(fresh, now: today))
+    }
 }

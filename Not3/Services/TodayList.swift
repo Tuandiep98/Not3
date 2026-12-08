@@ -48,7 +48,8 @@ enum TodayList {
         guard task.status == .todo, !task.isSomeday, task.source != .integration, task.linkURL == nil,
               task.seriesId == nil else { return false }
         if task.postponeCount >= staleAfter { return true }
-        let since = max(task.keptAt ?? .distantPast, task.plannedAt ?? task.createdAt)
+        // A plan the app carried over by itself counts from its original day.
+        let since = max(task.keptAt ?? .distantPast, task.carriedSince ?? task.plannedAt ?? task.createdAt)
         return daysCarried(since: since, now: now) >= staleAfter
     }
 

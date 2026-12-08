@@ -116,7 +116,11 @@ enum WidgetBridge {
     static func build(in context: ModelContext, now: Date = Date()) -> WidgetSnapshot {
         let start = DayClock.startOfDay(now)
         let end = DayClock.endOfDay(now)
-        let checkInTime = DayClock.at(hour: AppSettings.checkInHour, minute: AppSettings.checkInMinute, on: now)
+        // Today's check-in moment ("Lịch làm việc" may move it off a meeting); on a day off,
+        // the usual time still splits the morning from the afternoon.
+        let checkInTime = WorkScheduleService.today(in: context, now: now).checkIn
+            ?? DayClock.at(hour: AppSettings.checkInHour, minute: AppSettings.checkInMinute, on: now)
+        let checkInClock = DayClock.calendar.dateComponents([.hour, .minute], from: checkInTime)
         let tasks = (try? context.fetch(FetchDescriptor<TaskItem>())) ?? []
         let checkIn = CheckInService.todaysCheckIn(context, now: now)
 
@@ -158,10 +162,10 @@ enum WidgetBridge {
         return WidgetSnapshot(
             generatedAt: now,
             day: start,
-            checkInHour: AppSettings.checkInHour,
-            checkInMinute: AppSettings.checkInMinute,
+            checkInHour: checkInClock.hour ?? AppSettings.checkInHour,
+            checkInMinute: checkInClock.minute ?? AppSettings.checkInMinute,
             mood: checkIn?.moodRaw,
-            checkInAt: checkIn?.mood != nil ? checkIn?.createdAt : nil,
+            checkInAt: checkIn?.isDone == true ? checkIn?.createdAt : nil,
             plan: plan,
             morning: Array(morning.suffix(12)),
             tasks: Array(today),

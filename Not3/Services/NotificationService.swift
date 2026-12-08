@@ -8,6 +8,8 @@ import UserNotifications
 enum NotificationService {
     nonisolated static let checkInCategory = "CHECKIN"
     nonisolated static let moodActionPrefix = "MOOD_"
+    /// "Dùng gợi ý": saves the suggested plan without opening the app (`CheckInService.quickCheckIn`).
+    nonisolated static let checkInAcceptAction = "CHECKIN_ACCEPT"
     nonisolated static let eveningCategory = "EVENING"
     nonisolated static let eveningDoneAction = "EVENING_DONE"
     nonisolated static let eveningTomorrowAction = "EVENING_TOMORROW"
@@ -24,13 +26,18 @@ enum NotificationService {
     nonisolated static let urlKey = "url"
     private static let eveningIdPrefix = "evening-"
     private static let checkInIdPrefix = "local-checkin-"
+    /// Suffix of the one reminder after a check-in nobody answered.
+    private static let retrySuffix = "-r"
     private static let taskIdPrefix = "task-"
     private static let shutdownIdPrefix = "local-shutdown-"
 
     static func registerCategories() {
         let actions = Mood.allCases.map { mood in
             UNNotificationAction(identifier: moodActionPrefix + mood.rawValue, title: ChipStore.quickMoodLabel(mood), options: [])
-        }
+        } + [
+            UNNotificationAction(identifier: checkInAcceptAction, title: "Dùng gợi ý", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "wand.and.stars")),
+        ]
         let category = UNNotificationCategory(
             identifier: checkInCategory,
             actions: actions,
@@ -85,9 +92,11 @@ enum NotificationService {
         UNUserNotificationCenter.current().setNotificationCategories(Set([category, evening, reminder, shutdown] + sync))
     }
 
-    /// "Khép lại hôm nay" for the next 7 days, skipping today once the day is closed. On device
-    /// only (the server does not send it), so it does not depend on server push. While on, it is
-    /// the only evening notification: the per-task "Xong chưa?" ones are dropped here.
+    /// "Khép lại hôm nay" for the next 7 days at each day's close (`DayPlan.checkout`: the set time,
+    /// or after work in "Theo lịch làm việc"; later when plans end later; none on a day off without
+    /// plans), skipping today once the day is closed. On device only (the server does not send
+    /// it), so it does not depend on server push. While on, it is the only evening notification:
+    /// the per-task "Xong chưa?" ones are dropped here.
     /// Re-run after saves (`WidgetBridge`), so today's text names what is still open.
     static func rescheduleShutdown(in context: ModelContext) async {
         let center = UNUserNotificationCenter.current()
@@ -104,10 +113,8 @@ enum NotificationService {
         let now = Date()
         let open = TodayList.tasks((try? context.fetch(FetchDescriptor<TaskItem>())) ?? [], now: now)
             .filter { $0.status == .todo || $0.status == .doing }
-        for offset in 0..<7 {
-            guard let day = DayClock.calendar.date(byAdding: .day, value: offset, to: now) else { continue }
-            let fire = offset == 0 ? shutdownTimeToday(open: open, now: now) : AppSettings.shutdownTime(on: day)
-            if fire <= now { continue }
+        for (offset, plan) in WorkScheduleService.plans(from: now, in: context).enumerated() {
+            guard let fire = plan.checkout, fire > now else { continue }
             if offset == 0, closedToday { continue }
 
             let content = UNMutableNotificationContent()
@@ -131,7 +138,9 @@ enum NotificationService {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
-    /// Schedules the 12:00 check-in for the next 7 days, skipping today if already checked in.
+    /// Schedules the midday check-in for the next 7 days at each day's time (`DayPlan.checkIn`:
+    /// the set time, or the midday break moved off meetings in "Theo lịch làm việc"; none on a
+    /// day off), plus one reminder 45′ later if it goes unanswered. Today is skipped once checked in.
     /// Called on launch, on foreground and after each check-in.
     static func rescheduleCheckIns(in context: ModelContext, serverPushActive: Bool) async {
         let center = UNUserNotificationCenter.current()
@@ -141,27 +150,38 @@ enum NotificationService {
         )
         guard AppSettings.localFallback, !serverPushActive else { return }
 
-        let alreadyCheckedIn = CheckInService.todaysCheckIn(context)?.mood != nil
+        let alreadyCheckedIn = CheckInService.todaysCheckIn(context)?.isDone == true
         let now = Date()
-        for offset in 0..<7 {
-            guard let day = DayClock.calendar.date(byAdding: .day, value: offset, to: now) else { continue }
-            let fire = DayClock.at(hour: AppSettings.checkInHour, minute: AppSettings.checkInMinute, on: day)
-            if fire <= now { continue }
+        for (offset, plan) in WorkScheduleService.plans(from: now, in: context).enumerated() {
             if offset == 0, alreadyCheckedIn { continue }
-
-            let content = UNMutableNotificationContent()
-            content.title = "Check-in buổi trưa"
-            content.body = "Buổi sáng thế nào? Nhấn giữ để chọn tâm trạng, chạm để lên kế hoạch chiều."
-            content.sound = .default
-            content.categoryIdentifier = checkInCategory
-            content.style(.active, relevance: 0.8, thread: "checkin", link: "not3://checkin")
+            guard let fire = plan.checkIn else { continue }
             let comps = DayClock.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-            let request = UNNotificationRequest(
-                identifier: checkInIdPrefix + "\(comps.year!)-\(comps.month!)-\(comps.day!)",
-                content: content,
-                trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-            )
-            try? await center.add(request)
+            let id = checkInIdPrefix + "\(comps.year!)-\(comps.month!)-\(comps.day!)"
+            if fire > now {
+                let content = UNMutableNotificationContent()
+                content.title = "Check-in buổi trưa"
+                content.body = "Buổi sáng thế nào? Nhấn giữ để chọn tâm trạng hoặc dùng gợi ý, chạm để lên kế hoạch chiều."
+                content.sound = .default
+                content.categoryIdentifier = checkInCategory
+                content.style(.active, relevance: 0.8, thread: "checkin", link: "not3://checkin")
+                try? await center.add(UNNotificationRequest(
+                    identifier: id, content: content,
+                    trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                ))
+            }
+            if let retry = plan.checkInRetry, retry > now {
+                let content = UNMutableNotificationContent()
+                content.title = "Vẫn kịp check-in"
+                content.body = "Chiều nay làm gì? Nhấn giữ để dùng gợi ý, chạm để tự chọn."
+                content.sound = .default
+                content.categoryIdentifier = checkInCategory
+                content.style(.active, relevance: 0.6, thread: "checkin", link: "not3://checkin")
+                let retryComps = DayClock.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: retry)
+                try? await center.add(UNNotificationRequest(
+                    identifier: id + retrySuffix, content: content,
+                    trigger: UNCalendarNotificationTrigger(dateMatching: retryComps, repeats: false)
+                ))
+            }
         }
     }
 

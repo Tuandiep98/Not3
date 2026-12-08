@@ -14,6 +14,8 @@ struct TodayView: View {
     @AppStorage(FocusFilterState.categoriesKey) private var focusCategoriesRaw = ""
     @AppStorage(FocusFilterState.showUncategorizedKey) private var focusShowsUncategorized = true
     @AppStorage(LocalModule.enabledKey(.journal)) private var journalModuleOn = false
+    /// Re-renders when "Lịch làm việc" is switched on / off.
+    @AppStorage(SettingsKey.scheduleMode) private var scheduleModeRaw = ScheduleMode.fixed.rawValue
 
     @State private var now = Date()
     /// Row flashed after opening a notification / widget link for it.
@@ -22,6 +24,10 @@ struct TodayView: View {
     @State private var refreshProblem: String?
     /// Occurrence of a repeating task being cancelled: "Chỉ lần này" or the whole series.
     @State private var cancellingOccurrence: TaskItem?
+    /// "Lịch làm việc" sheet (from the offer card or the day menu).
+    @State private var isShowingSchedule = false
+    /// Bumped after the day or the week changes, so the cards follow at once.
+    @State private var scheduleVersion = 0
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -54,6 +60,12 @@ struct TodayView: View {
             Section {
                 if let refreshProblem {
                     refreshProblemRow(refreshProblem)
+                }
+                if showsScheduleOffer {
+                    scheduleOfferCard
+                }
+                if let off = visibleOffDay {
+                    offDayRow(off)
                 }
                 if showsCheckInCard {
                     checkInCard
@@ -202,6 +214,9 @@ struct TodayView: View {
         .toolbarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                dayMenu
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Việc mới", systemImage: "plus") { router.taskEditor = .new(someday: false) }
             }
             ToolbarItem(placement: .bottomBar) {
@@ -226,6 +241,16 @@ struct TodayView: View {
                 Button("Ghi chú mới", systemImage: "square.and.pencil") { createNote() }
             }
         }
+        .sheet(isPresented: $isShowingSchedule, onDismiss: { scheduleVersion += 1 }) {
+            NavigationStack {
+                WorkScheduleView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Xong") { isShowingSchedule = false }
+                        }
+                    }
+            }
+        }
         .onAppear { now = Date() }
         .task {
             // Minute tick: the check-in card appears, counts down and hides without leaving the screen.
@@ -246,17 +271,26 @@ struct TodayView: View {
     private static let checkInDoneLinger: TimeInterval = 60 * 60
 
     private var todayCheckIn: CheckIn? {
-        checkIns.first { $0.day == DayClock.startOfDay(now) && $0.mood != nil }
+        checkIns.first { $0.day == DayClock.startOfDay(now) && $0.isDone }
+    }
+
+    /// Today's moments from "Lịch làm việc" (or the fixed times). Read again every minute (cached).
+    private var dayPlan: DayPlan {
+        _ = scheduleVersion
+        _ = scheduleModeRaw
+        return WorkScheduleService.today(in: context, now: now)
     }
 
     private var checkInTime: Date {
-        DayClock.at(hour: AppSettings.checkInHour, minute: AppSettings.checkInMinute, on: now)
+        dayPlan.checkIn ?? DayClock.at(hour: AppSettings.checkInHour, minute: AppSettings.checkInMinute, on: now)
     }
 
     private var showsCheckInCard: Bool {
         if let done = todayCheckIn {
             return now < done.createdAt.addingTimeInterval(Self.checkInDoneLinger)
         }
+        // A day off has no midday check-in (the toolbar button still opens it).
+        guard dayPlan.checkIn != nil else { return false }
         return now >= checkInTime.addingTimeInterval(-Self.checkInLead)
     }
 
@@ -329,7 +363,7 @@ struct TodayView: View {
                 .font(.title2)
                 .foregroundStyle(.green)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Đã check-in · \(checkIn.moodText ?? "")")
+                Text(checkIn.moodText.map { "Đã check-in · \($0)" } ?? "Đã check-in")
                     .font(.subheadline.weight(.semibold))
                 if let plan = todayTasks.first(where: { checkIn.afternoonTaskIds.contains($0.id) }),
                    let sentence = plan.ifThenSentence {
@@ -355,9 +389,128 @@ struct TodayView: View {
     private static let shutdownLead: TimeInterval = 90 * 60
 
     private var showsShutdownCard: Bool {
-        guard AppSettings.shutdownEnabled else { return false }
+        guard AppSettings.shutdownEnabled, let close = dayPlan.checkout else { return false }
         let closed = checkIns.contains { $0.day == DayClock.startOfDay(now) && $0.closedAt != nil }
-        return !closed && now >= AppSettings.shutdownTime(on: now).addingTimeInterval(-Self.shutdownLead)
+        return !closed && now >= close.addingTimeInterval(-Self.shutdownLead)
+    }
+
+    // MARK: Lịch làm việc
+
+    private var showsScheduleOffer: Bool {
+        _ = scheduleVersion
+        _ = scheduleModeRaw
+        return WorkScheduleService.shouldOffer(now: now)
+    }
+
+    /// "Not3 nhận ra lịch làm việc của bạn": applied only after one tap.
+    @ViewBuilder
+    private var scheduleOfferCard: some View {
+        if let learned = ScheduleStore.learned {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.teal, in: .rect(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Not3 nhận ra lịch làm việc của bạn").font(.headline)
+                        Text("\(learned.schedule.summary) · nghỉ trưa \(WorkSchedule.clock(learned.schedule.lunch))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Check-in vào giờ nghỉ trưa, tránh giờ họp; khép ngày sau giờ làm; ngày nghỉ không nhắc. Áp dụng?")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                HStack(spacing: 8) {
+                    Button {
+                        Task {
+                            await WorkScheduleService.applyLearned(in: context)
+                            scheduleVersion += 1
+                        }
+                    } label: {
+                        Text("Áp dụng").font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Xem") { isShowingSchedule = true }
+                        .buttonStyle(.bordered)
+                    Spacer(minLength: 0)
+                    Button("Để sau") {
+                        WorkScheduleService.dismissOffer()
+                        scheduleVersion += 1
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    /// A holiday, leave or a day the user took off; ordinary weekends need no row.
+    private var visibleOffDay: DayPlan? {
+        let plan = dayPlan
+        guard let reason = plan.offReason, reason != .weekly else { return nil }
+        return plan
+    }
+
+    private func offDayRow(_ plan: DayPlan) -> some View {
+        let manual = plan.offReason == .manual
+        return HStack(spacing: 12) {
+            Image(systemName: plan.offReason == .holiday ? "flag.fill" : "beach.umbrella.fill")
+                .font(.title3)
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(Color.mint, in: .rect(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Hôm nay nghỉ · \(plan.offTitle ?? plan.offReason?.label ?? "")")
+                    .font(.subheadline.weight(.semibold))
+                Text(plan.checkout == nil ? "Không check-in trưa, không nhắc khép ngày." : "Không check-in trưa; buổi tối vẫn khép lại việc đã hẹn.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button(manual ? "Bỏ nghỉ" : "Vẫn làm") { setToday(manual ? nil : .work) }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
+        }
+        .frame(minHeight: Theme.minTouch)
+        .padding(.vertical, 4)
+    }
+
+    /// "Hôm nay nghỉ" / "Hôm nay vẫn làm" and the way to the week.
+    private var dayMenu: some View {
+        let plan = dayPlan
+        let override = ScheduleStore.override(on: now)
+        return Menu {
+            switch override {
+            case .off:
+                Button("Bỏ nghỉ hôm nay", systemImage: "arrow.uturn.backward") { setToday(nil) }
+            case .work:
+                Button("Theo lịch như thường", systemImage: "arrow.uturn.backward") { setToday(nil) }
+            case nil:
+                if plan.isWorkday {
+                    Button("Hôm nay nghỉ", systemImage: "beach.umbrella") { setToday(.off) }
+                } else {
+                    Button("Hôm nay vẫn làm", systemImage: "briefcase") { setToday(.work) }
+                }
+            }
+            Button("Lịch làm việc…", systemImage: "calendar.badge.clock") { isShowingSchedule = true }
+        } label: {
+            Label(plan.isWorkday ? "Ngày làm việc" : "Ngày nghỉ",
+                  systemImage: plan.isWorkday ? "briefcase" : "beach.umbrella")
+        }
+    }
+
+    private func setToday(_ value: DayOverride?) {
+        Task {
+            await WorkScheduleService.setOverride(value, in: context)
+            withAnimation(.snappy) { scheduleVersion += 1 }
+        }
     }
 
     private var shutdownCard: some View {

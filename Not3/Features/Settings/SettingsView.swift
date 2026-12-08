@@ -13,6 +13,7 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKey.checkInHour) private var checkInHour = 12
     @AppStorage(SettingsKey.checkInMinute) private var checkInMinute = 0
+    @AppStorage(SettingsKey.scheduleMode) private var scheduleModeRaw = ScheduleMode.fixed.rawValue
     @AppStorage(SettingsKey.localFallback) private var localFallback = true
     @AppStorage(SettingsKey.eveningCheckIn) private var eveningCheckIn = true
     @AppStorage(SettingsKey.shutdown) private var shutdown = true
@@ -42,11 +43,18 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                DatePicker("Giờ check-in", selection: checkInTime, displayedComponents: .hourAndMinute)
+                NavigationLink { WorkScheduleView() } label: {
+                    LabeledContent("Lịch làm việc", value: isAutoSchedule ? "Tự động" : "Cố định")
+                }
+                if !isAutoSchedule {
+                    DatePicker("Giờ check-in", selection: checkInTime, displayedComponents: .hourAndMinute)
+                }
                 LabeledContent("Tổng kết tuần", value: "CN 20:00")
                 Toggle("Khép lại hôm nay", isOn: $shutdown)
                 if shutdown {
-                    DatePicker("Giờ khép lại ngày", selection: shutdownTime, displayedComponents: .hourAndMinute)
+                    // In "Theo lịch làm việc" the day closes after work; this time is for days off.
+                    DatePicker(isAutoSchedule ? "Giờ khép ngày nghỉ" : "Giờ khép lại ngày",
+                               selection: shutdownTime, displayedComponents: .hourAndMinute)
                 } else {
                     Toggle("Hỏi lại từng việc buổi tối", isOn: $eveningCheckIn)
                 }
@@ -56,7 +64,7 @@ struct SettingsView: View {
             } header: {
                 Text("Check-in")
             } footer: {
-                Text("\(shutdown ? "Buổi tối chỉ có một thông báo \"Khép lại hôm nay\": xem việc đã xong, xếp việc còn lại cho mai (hoặc nhấn giữ để dời hết), ghi cảm nhận cả ngày. Nếu việc cuối kết thúc muộn hơn, thông báo đợi việc đó xong." : "Buổi tối hỏi \"Xong chưa?\" cho từng việc đã lên kế hoạch.") Thông báo dự phòng dùng khi push \(String(format: "%02d:%02d", checkInHour, checkInMinute)) từ server không tới được máy.")
+                Text("\(isAutoSchedule ? "Check-in và khép ngày theo lịch làm việc: giờ nghỉ trưa, tránh giờ họp, bỏ qua ngày nghỉ. " : "")\(shutdown ? "Buổi tối chỉ có một thông báo \"Khép lại hôm nay\": xem việc đã xong, xếp việc còn lại cho mai (hoặc nhấn giữ để dời hết), ghi cảm nhận cả ngày. Nếu việc cuối kết thúc muộn hơn, thông báo đợi việc đó xong. Ngày quên khép sẽ tự khép vào sáng hôm sau, việc dở chuyển sang ngày làm tiếp theo." : "Buổi tối hỏi \"Xong chưa?\" cho từng việc đã lên kế hoạch.") Thông báo dự phòng dùng khi push check-in từ server không tới được máy.")
             }
 
             Section {
@@ -456,6 +464,8 @@ struct SettingsView: View {
             }
         }
     }
+
+    private var isAutoSchedule: Bool { scheduleModeRaw == ScheduleMode.auto.rawValue }
 
     private var checkInTime: Binding<Date> {
         Binding {

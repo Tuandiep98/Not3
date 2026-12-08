@@ -70,6 +70,7 @@ enum CheckInService {
                 task = existing
                 task.isSomeday = false
                 task.plannedAt = plan.time?.date
+                task.carriedSince = nil
                 task.durationMinutes = plan.durationMinutes ?? task.durationMinutes
                 if task.status == .done || task.status == .cancelled { task.status = .todo }
                 task.ifThenSentence = sentence
@@ -97,6 +98,78 @@ enum CheckInService {
         checkIn.needsSync = true
         try? context.save()
         return created
+    }
+
+    /// "Dùng gợi ý" on the check-in notification, without opening the app: what the morning
+    /// brought is confirmed as is, and the first afternoon idea (the server's, else unfinished
+    /// work, else the rules) is planned at the first time that fits, with the last backup plan.
+    /// No feeling is recorded: it can still be added in the app. Nil when there is nothing to plan.
+    @discardableResult
+    static func quickCheckIn(in context: ModelContext, now: Date = Date()) async -> TaskItem? {
+        if todaysCheckIn(context, now: now)?.isDone == true { return nil }
+        let supabase = SupabaseService.shared
+        let records = await supabase.fetchSuggestions(day: now)
+        let start = DayClock.startOfDay(now)
+
+        let items = (try? context.fetch(FetchDescriptor<ExternalItem>(
+            predicate: #Predicate { $0.occurredAt >= start },
+            sortBy: [SortDescriptor(\.occurredAt)]
+        ))) ?? []
+        var morning = items
+            .filter { $0.occurredAt <= now && $0.kind != "sleep" && $0.decision != "ignored" && $0.source != .journal }
+            .map(\.title)
+        var pickedIds: [UUID] = []
+        for record in records where record.kind == "morning_chip" {
+            guard let label = record.payload.label else { continue }
+            pickedIds.append(record.id)
+            if !morning.contains(label) { morning.append(label) }
+        }
+
+        let tasks = (try? context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
+        let chips = (try? context.fetch(FetchDescriptor<Chip>())) ?? []
+        var suggestion: AfternoonSuggestion?
+        if let record = records.first(where: { $0.kind == "afternoon_task" && $0.payload.title != nil }),
+           let title = record.payload.title {
+            suggestion = AfternoonSuggestion(title: title, category: record.payload.category, source: .ai,
+                                             durationMinutes: record.payload.durationMinutes, serverId: record.id)
+        } else if let leftover = TodayList.tasks(tasks, now: now).first(where: { task in
+            (task.status == .todo || task.status == .doing) && (task.plannedAt.map { $0 <= now } ?? true)
+        }) {
+            suggestion = AfternoonSuggestion(title: leftover.title, category: leftover.category, source: leftover.source,
+                                             durationMinutes: leftover.durationMinutes, taskId: leftover.id)
+        } else {
+            suggestion = CheckInPlanner.suggestions(categories: chips, recentTasks: tasks, now: now).first
+        }
+        guard let suggestion else { return nil }
+
+        let durations = AppSettings.checkInDurations
+        let duration = suggestion.durationMinutes
+            ?? (durations.contains(ChipCatalog.preferredDuration) ? ChipCatalog.preferredDuration : durations.first)
+        let length = duration ?? ChipCatalog.preferredDuration
+        let busy = CalendarService.shared.busyIntervals(on: now, tasks: tasks, excluding: suggestion.taskId)
+        let own = CheckInPlanner.timeOptions(now: now)
+        let options = (own + CheckInPlanner.gapOptions(now: now, duration: length, busy: busy, existing: own))
+            .sorted { $0.date < $1.date }
+        let time = CheckInPlanner.preferredTime(options, duration: length, busy: busy, now: now)
+        let coping = CopingPlan(rawValue: UserDefaults.standard.string(forKey: SettingsKey.lastCopingPlan) ?? "")
+
+        let plan = Plan(morningItems: morning, mood: nil, task: suggestion, time: time,
+                        durationMinutes: duration, coping: coping)
+        let task = save(plan, in: context)
+        if let task, task.plannedAt != nil, UserDefaults.standard.bool(forKey: SettingsKey.addToCalendar),
+           CalendarService.shared.isAuthorized {
+            CalendarService.shared.writePlan(task)
+            try? context.save()
+        }
+        if let task {
+            await NotificationService.scheduleTaskNotifications(for: task, serverPushActive: supabase.hasServerPush)
+        }
+        await NotificationService.rescheduleCheckIns(in: context, serverPushActive: supabase.hasServerPush)
+        await supabase.syncPending(context)
+        if let id = suggestion.serverId { pickedIds.append(id) }
+        let dismissed = records.map(\.id).filter { !pickedIds.contains($0) }
+        await supabase.markSuggestions(picked: pickedIds, dismissed: dismissed)
+        return task
     }
 
     /// "Khép lại hôm nay": marks the day closed with how the whole day felt (on device + Health).

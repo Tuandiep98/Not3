@@ -10,12 +10,40 @@ struct ProfileRecord: Encodable, Sendable {
     let aiNotesEnabled: Bool
     let syncNoteContent: Bool
     let eveningCheckin: Bool
+    /// "fixed" / "auto" (`ScheduleMode`) and the working week (`WorkSchedule` JSON).
+    let scheduleMode: String
+    let workSchedule: WorkSchedule
 
     enum CodingKeys: String, CodingKey {
         case eveningCheckin = "evening_checkin"
         case userId = "user_id", timezone
         case checkinHour = "checkin_hour", checkinMinute = "checkin_minute"
         case aiNotesEnabled = "ai_notes_enabled", syncNoteContent = "sync_note_content"
+        case scheduleMode = "schedule_mode", workSchedule = "work_schedule"
+    }
+}
+
+/// One day's check-in moments (`day_plans`), so the server pushes when the app would.
+struct DayPlanRecord: Encodable, Sendable, Equatable {
+    let userId: UUID
+    let day: String
+    let isWorkday: Bool
+    let checkinAt: Date?
+    let checkinRetryAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id", day, isWorkday = "is_workday"
+        case checkinAt = "checkin_at", checkinRetryAt = "checkin_retry_at"
+    }
+
+    /// Writes nulls too: rows in one upsert must have the same keys.
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(userId, forKey: .userId)
+        try c.encode(day, forKey: .day)
+        try c.encode(isWorkday, forKey: .isWorkday)
+        try c.encode(checkinAt, forKey: .checkinAt)
+        try c.encode(checkinRetryAt, forKey: .checkinRetryAt)
     }
 }
 
@@ -291,9 +319,11 @@ struct ActivityEventRecord: Decodable, Sendable, Hashable {
     let title: String
     let startedAt: Date
     let endedAt: Date?
+    /// Repository / project: each one is judged on its own when learning the working week.
+    var scope: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case source, externalId = "external_id", kind, title
+        case source, externalId = "external_id", kind, title, scope
         case startedAt = "started_at", endedAt = "ended_at"
     }
 }

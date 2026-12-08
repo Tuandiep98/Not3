@@ -82,6 +82,8 @@ enum AppLifecycle {
         let supabase = SupabaseService.shared
         // Ticks / moods / starts done on widgets while the app was closed.
         await WidgetBridge.applyPendingActions(serverPushActive: supabase.hasServerPush)
+        // Days nobody closed: closed now, their plans moved on, before anything is scheduled.
+        await WorkScheduleService.autoCloseIfNeeded(in: context, serverPushActive: supabase.hasServerPush)
         await NotificationService.rescheduleCheckIns(in: context, serverPushActive: supabase.hasServerPush)
         await NotificationService.rescheduleShutdown(in: context)
         await refreshLocalSources()
@@ -90,6 +92,15 @@ enum AppLifecycle {
         await supabase.syncPending(context)
         await pullServer(includeNoteSuggestions: true)
         finishPass()
+        await updateWorkSchedule()
+    }
+
+    /// "Lịch làm việc": learn the week again when due (8 weeks of Lịch / GitHub / Jira / tasks),
+    /// then send the next days' check-in times to the server. After the visible work.
+    private static func updateWorkSchedule() async {
+        let context = Persistence.shared.mainContext
+        await WorkScheduleService.learnIfDue(in: context)
+        await WorkScheduleService.uploadPlans(in: context)
     }
 
     /// BGAppRefreshTask and silent pushes: same data pass, no UI work, then the widgets.
@@ -98,12 +109,18 @@ enum AppLifecycle {
         let supabase = SupabaseService.shared
         if !supabase.isSignedIn { await supabase.restoreSession() }
         await WidgetBridge.applyPendingActions(serverPushActive: supabase.hasServerPush)
+        await WorkScheduleService.autoCloseIfNeeded(in: context, serverPushActive: supabase.hasServerPush)
         await refreshLocalSources()
+        // A meeting added since the last pass moves today's check-in.
+        WorkScheduleService.invalidate()
+        await NotificationService.rescheduleCheckIns(in: context, serverPushActive: supabase.hasServerPush)
+        await NotificationService.rescheduleShutdown(in: context)
         // Today's occurrences of repeating tasks, before they sync.
         await RecurrenceService.generate(in: context, serverPushActive: supabase.hasServerPush)
         await supabase.syncPending(context)
         await pullServer(includeNoteSuggestions: false)
         finishPass()
+        await updateWorkSchedule()
     }
 
     /// Calendar, then Lời nhắc / Sức khỏe when turned on (all on device).
@@ -333,7 +350,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
            let mood = Mood(rawValue: String(action.dropFirst(NotificationService.moodActionPrefix.count))) {
             // Answered from the notification without opening the app.
             CheckInService.recordMood(mood, in: context)
+            // Checked in: today's "Vẫn kịp check-in" is no longer needed.
+            await NotificationService.rescheduleCheckIns(in: context, serverPushActive: supabase.hasServerPush)
             await SupabaseService.shared.syncPending(context)
+            WidgetBridge.publish()
+            return
+        }
+        if action == NotificationService.checkInAcceptAction {
+            // "Dùng gợi ý": the suggested plan, saved without opening the app.
+            await CheckInService.quickCheckIn(in: context)
             WidgetBridge.publish()
             return
         }

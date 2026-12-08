@@ -115,7 +115,9 @@ final class SupabaseService {
             checkinMinute: AppSettings.checkInMinute,
             aiNotesEnabled: UserDefaults.standard.bool(forKey: SettingsKey.aiReadsIntegrations),
             syncNoteContent: AppSettings.syncNoteContent,
-            eveningCheckin: AppSettings.perTaskEveningCheck
+            eveningCheckin: AppSettings.perTaskEveningCheck,
+            scheduleMode: ScheduleStore.mode.rawValue,
+            workSchedule: ScheduleStore.schedule
         )
         do {
             try await client.from("profiles").upsert(row, onConflict: "user_id").execute()
@@ -462,7 +464,7 @@ final class SupabaseService {
         guard let client, userId != nil else { return [] }
         do {
             return try await client.from("activity_events")
-                .select("source, external_id, kind, title, started_at, ended_at")
+                .select("source, external_id, kind, title, scope, started_at, ended_at")
                 .gte("started_at", value: start.ISO8601Format())
                 .lt("started_at", value: end.ISO8601Format())
                 .order("started_at")
@@ -472,6 +474,30 @@ final class SupabaseService {
         } catch {
             lastError = error.localizedDescription
             return []
+        }
+    }
+
+    // MARK: Working week
+
+    private static let dayPlansKey = "uploadedDayPlans"
+
+    /// Upserts each day's check-in moments (`day_plans`); skipped when nothing changed since the
+    /// last upload. Past days are left as they were.
+    func uploadDayPlans(_ plans: [DayPlan]) async {
+        guard let client, let userId, !plans.isEmpty else { return }
+        let rows = plans.map {
+            DayPlanRecord(userId: userId, day: DayClock.isoDay($0.day), isWorkday: $0.isWorkday,
+                          checkinAt: $0.checkIn, checkinRetryAt: $0.checkInRetry)
+        }
+        let signature = rows.map {
+            "\($0.day)|\($0.isWorkday)|\($0.checkinAt?.timeIntervalSince1970 ?? 0)|\($0.checkinRetryAt?.timeIntervalSince1970 ?? 0)"
+        }.joined(separator: ";") + "@\(userId)"
+        guard UserDefaults.standard.string(forKey: Self.dayPlansKey) != signature else { return }
+        do {
+            try await client.from("day_plans").upsert(rows, onConflict: "user_id,day").execute()
+            UserDefaults.standard.set(signature, forKey: Self.dayPlansKey)
+        } catch {
+            lastError = error.localizedDescription
         }
     }
 

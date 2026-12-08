@@ -109,8 +109,18 @@ export function checkinMessage(pending: number): PushPayload {
     title: "Check-in buổi trưa",
     body: pending > 0
       ? `Sáng nay có ${pending} việc chờ bạn xác nhận. Nhấn giữ để chọn tâm trạng, chạm để lên kế hoạch chiều.`
-      : "Buổi sáng thế nào? Nhấn giữ để chọn tâm trạng, chạm để lên kế hoạch chiều.",
+      : "Buổi sáng thế nào? Nhấn giữ để chọn tâm trạng hoặc dùng gợi ý, chạm để lên kế hoạch chiều.",
     link: "not3://checkin",
+  };
+}
+
+/** The one reminder when the midday check-in went unanswered ("Lịch làm việc"). */
+export function checkinRetryMessage(): PushPayload {
+  return {
+    title: "Vẫn kịp check-in",
+    body: "Chiều nay làm gì? Nhấn giữ để dùng gợi ý, chạm để tự chọn.",
+    link: "not3://checkin",
+    relevance: 0.6,
   };
 }
 

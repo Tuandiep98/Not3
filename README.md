@@ -91,6 +91,25 @@ Luồng này dựa trên nghiên cứu về theo dõi tiến độ và kế ho�
 9. **Tối (tuỳ chọn)** — thông báo "Đã làm chưa?" với hai nút _Xong / Dời sang mai_.
 10. **Khép lại hôm nay** (mặc định 21:30) — sheet 3 phần: việc đã xong (chạm việc đã làm mà chưa tick), việc còn lại (_Mai / Hộp chờ / Bỏ_, mặc định Mai), cảm nhận cả ngày. Khi bật, đây là **thông báo buổi tối duy nhất**: thay cho "Xong chưa?" từng việc (cả cục bộ lẫn push server — app gửi `profiles.evening_checkin = false`, migration `evening_off_clears_queue` xoá push đã xếp hàng). Nội dung nêu việc còn mở, đợi tới 15 phút sau khi việc cuối kết thúc (muộn nhất 23:30), nhấn giữ có nút **Dời hết sang mai**. Việc dời ≥ 3 lần hoặc tồn ≥ 3 ngày chìm xuống cuối danh sách và hỏi một lần "Vẫn muốn làm?" (_Vẫn làm / Hộp chờ / Bỏ_).
 
+### Lịch làm việc (check-in / khép ngày tự động)
+
+Các mốc 12:00 và 21:30 ở trên là chế độ **Cố định** (mặc định, chạy mọi ngày). Chế độ **Theo lịch làm việc** dùng nhịp làm việc thật của người dùng:
+
+- **Tự học** (`Services/Schedule/`): 8 tuần gần nhất từ Lịch, GitHub, Jira và việc công việc đã xong. Mỗi tuần học lại một lần, hoặc mỗi ngày khi chưa đủ dữ liệu (cần ≥ 3 tuần có dữ liệu, ≥ 8 ngày làm).
+  - **Lọc nhiễu theo nguồn** (`WorkSignals`). Lịch bỏ sự kiện cả ngày, đã huỷ, đã từ chối, khối dài hơn 5 giờ ("WFH") và sự kiện nghỉ phép; sự kiện có người khác tham gia được tin hơn sự kiện một mình. GitHub tính từng repo riêng; các sự kiện cùng repo cách nhau dưới 2 phút chỉ tính một. Jira: log dài hơn 4 giờ hoặc bắt đầu lúc 00:00 chỉ cho biết hôm đó có làm, không lấy giờ. Việc Not3: chỉ việc thuộc danh mục công việc hoặc có liên kết PR / ticket.
+  - **Chấm độ tin cậy từng nguồn** (`ScheduleLearner`). Mỗi lịch, mỗi repo, Jira và việc Not3 được đối chiếu với *các nguồn còn lại* (leave-one-out): hoạt động của nó có rơi vào khung giờ làm (±30′) mà các nguồn khác cho thấy không. Ngày chỉ có riêng nguồn đó hoạt động, vào thứ mà các nguồn khác thường nghỉ (repo cá nhân cuối tuần), bị tính là khớp kém. Điểm được kéo về 0,6 khi còn ít ngày để so. Nguồn dưới 0,45 là **nhiễu** và bị bỏ qua; nguồn tốt nhất có trọng số 1, các nguồn khác theo tỉ lệ. Chạy 2 lượt: lượt 2 chấm lại sau khi đã loại nguồn nhiễu. Không có nguồn tham chiếu thì không loại nguồn nào. Cài đặt → Lịch làm việc hiện bảng **Độ tin cậy của nguồn**.
+  - **Khung giờ mỗi ngày**: các tín hiệu cách nhau ≤ 3 giờ gom thành cụm; cụm nhẹ hơn 25% cụm nặng nhất bị bỏ (một push lúc 23:00). Một ngày tính là có làm khi đạt 60 phút quy đổi, hoặc khung trải ≥ 3 giờ với ≥ 3 tín hiệu. Một thứ trong tuần là ngày làm khi có làm ở ≥ 60% số tuần quan sát. Giờ vào / ra là trung vị (làm tròn 15′); thứ nào ít mẫu thì mượn theo nhóm T2–T6 hoặc cuối tuần. Giờ nghỉ trưa là giờ vắng nhất trong khoảng 11:00–14:30.
+- **Áp dụng sau một chạm**: khi học xong, Hôm nay hiện thẻ _"Not3 nhận ra lịch làm việc của bạn: T2–T6 8:45–18:15 · nghỉ trưa 12:15. Áp dụng?"_ (Áp dụng / Xem / Để sau, hỏi lại sau 30 ngày). Đã áp dụng thì mỗi lần học lại tự cập nhật, trừ những ngày người dùng đã sửa tay.
+- **Mỗi ngày** (`DayPlanner`, tính trước 7 ngày):
+  - **Check-in** vào giờ nghỉ trưa (cách giờ vào / ra ít nhất 1 giờ). Nếu trùng họp, dời tới lúc trống đầu tiên trong vòng +90′, không có thì lùi tối đa 30′.
+  - **Nhắc lại một lần** ("Vẫn kịp check-in") sau 45′ nếu chưa check-in, vào lúc không họp, muộn nhất +2 giờ.
+  - **Khép lại hôm nay** = muộn nhất trong: giờ hết làm, lúc họp cuối kết thúc, lúc việc đã hẹn cuối kết thúc; cộng 15′, muộn nhất 23:30.
+  - **Ngày nghỉ** (theo tuần, sự kiện ngày lễ / nghỉ phép trong Lịch, hoặc "Hôm nay nghỉ"): không check-in trưa. Chỉ nhắc khép ngày nếu có việc đã hẹn, vào giờ khép ngày trong Cài đặt. "Hôm nay vẫn làm" bỏ qua ngày lễ / nghỉ phép đã phát hiện.
+- **Check-in một chạm**: thông báo check-in có nút **Dùng gợi ý**. Nút này xác nhận các mục buổi sáng và xếp gợi ý chiều đầu tiên (của server, nếu không có thì việc còn dở, rồi tới luật) vào lúc trống đầu tiên, không cần mở app và không ghi cảm nhận. Check-in tính là xong khi có cảm nhận *hoặc* có kế hoạch chiều.
+- **Tự khép ngày**: nếu "Khép lại hôm nay" đang bật, từ 04:00 hôm sau, ngày chưa khép (trong 7 ngày gần nhất) được tự khép (`CheckIn.autoClosed`, không ghi cảm nhận). Kế hoạch còn dở chuyển sang cùng giờ hôm nay; riêng việc công việc chuyển sang ngày làm việc kế tiếp. Lần chuyển này không tính là "dời" (`postponeCount` giữ nguyên), nhưng số ngày tồn vẫn tính từ ngày gốc (`carriedSince`).
+- **Server**: app gửi `profiles.schedule_mode`, `profiles.work_schedule` và mốc từng ngày vào `day_plans`. Lịch không bao giờ rời máy, server chỉ nhận giờ. `users_due` lấy giờ theo thứ tự `day_plans` → `work_schedule` → `checkin_hour`. `users_checkin_retry_due` gửi push nhắc lại. `poll-active` chỉ kéo dữ liệu trong khung giờ làm ±1 giờ vào ngày làm, và mỗi giờ một lần vào ngày nghỉ.
+- **Siri / Phím tắt**: "Hôm nay nghỉ" (`TakeDayOffIntent`). Menu ở góc trên màn Hôm nay có: Hôm nay nghỉ / Hôm nay vẫn làm / Lịch làm việc….
+
 ---
 
 ## 4. Hệ thống chip
@@ -228,7 +247,8 @@ Mọi bảng bật **Row Level Security** theo `auth.uid()`.
 
 | Bảng                       | Trường chính                                                                                                                            |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `profiles`                 | user_id, timezone, giờ check-in (mặc định 12:00), bật AI cho note                                                                       |
+| `profiles`                 | user_id, timezone, giờ check-in (mặc định 12:00), bật AI cho note, schedule_mode (fixed / auto), work_schedule (JSON tuần làm việc)     |
+| `day_plans`                | user_id, ngày, is_workday, checkin_at, checkin_retry_at (mốc từng ngày do app tính, giữ 14 ngày)                                        |
 | `devices`                  | user_id, apns_token, môi trường (sandbox / production)                                                                                  |
 | `notes`                    | id, ckRecordName, tiêu đề, chips[], updated_at                                                                                          |
 | `tasks`                    | id, tiêu đề, chips[], planned_at, thời lượng, trạng thái, nguồn (tay / AI / tích hợp), calendarItemExternalIdentifier                   |
@@ -254,7 +274,7 @@ Mọi bảng bật **Row Level Security** theo `auth.uid()`.
 | Edge Function       | Kích hoạt                     | Việc làm                                                                 |
 | ------------------- | ----------------------------- | ------------------------------------------------------------------------ |
 | `tick`              | pg_cron + pg_net, mỗi 5 phút  | Chọn user theo giờ địa phương, gọi các function dưới                     |
-| `sync-integrations` | 30 phút trước check-in        | Kéo GitHub, Jira vào `external_items`                                    |
+| `sync-integrations` | 30 phút trước check-in        | Kéo GitHub, Jira vào `external_items` (giờ check-in theo `day_plans`)    |
 | `build-checkin`     | 15 phút trước check-in        | Gom dữ liệu sáng, gọi `ai-gateway`, ghi `suggestions`; lỗi AI → luật SQL |
 | `build-cards`       | Sau mỗi lần đồng bộ           | Chuẩn hoá → phân loại → gộp trùng → dựng thẻ → phát hành                 |
 | `send-push`         | Mỗi lần tick                  | Gửi các dòng `push_queue` đến hạn qua APNs                               |
@@ -263,7 +283,7 @@ Mọi bảng bật **Row Level Security** theo `auth.uid()`.
 | `oauth-callback`    | Redirect từ GitHub/Jira       | Đổi code lấy token, lưu Vault                                            |
 | `cleanup`           | Mỗi đêm                       | Xoá `suggestions` và `push_queue` cũ hơn 30 ngày                         |
 
-Job đồng bộ bổ sung: `poll-active` (15 phút, 8:00–20:00), `pre-checkin-sync`, `reconcile-nightly` (02:00), `refresh-tokens` (mỗi giờ), `renew-webhooks` (hằng ngày, webhook Jira ~30 ngày), `retry-failed` (10 phút, giãn 1/5/15/60 phút, quá 5 lần → `sync_errors`).
+Job đồng bộ bổ sung: `poll-active` (15 phút, 8:00–20:00; chế độ Theo lịch làm việc: giờ làm ±1 giờ, ngày nghỉ mỗi giờ), `pre-checkin-sync`, `reconcile-nightly` (02:00), `refresh-tokens` (mỗi giờ), `renew-webhooks` (hằng ngày, webhook Jira ~30 ngày), `retry-failed` (10 phút, giãn 1/5/15/60 phút, quá 5 lần → `sync_errors`).
 
 **Push qua APNs**:
 
@@ -489,6 +509,8 @@ supabase secrets set --env-file supabase/.env
 supabase functions deploy tick send-push build-checkin tag-note weekly-summary ai-gateway integrations oauth-callback sync-integrations
 ```
 
+**Thứ tự khi phát hành:** chạy `supabase db push` (migration `work_schedule`) và deploy `tick` *trước* khi phát hành bản app có "Lịch làm việc". Bản app này gửi thêm `schedule_mode` / `work_schedule` khi cập nhật `profiles`; server chưa có các cột đó sẽ từ chối lệnh cập nhật profile.
+
 Sau đó lưu URL project và service role key vào Vault để cron `tick` gọi được function:
 
 ```sql
@@ -598,5 +620,6 @@ Trong Supabase Dashboard, bật provider **Apple** ở Authentication → Provid
 - [x] Lỡ giờ → Xếp lại (`TodayList.isMissed`, `TaskActions.applyCoping / reschedule / startShortVersion`, nút thông báo `REMINDER_REPLAN`)
 - [x] Việc tồn tự hạ ưu tiên + "Vẫn muốn làm?" (`TaskItem.postponeCount / keptAt`, `TodayList.isStale`); bỏ qua việc GitHub / Jira và việc lặp lại
 - [x] Khép lại hôm nay (`ShutdownSheet`, `CheckIn.closedAt / dayMood`, thông báo cục bộ `SHUTDOWN`, deep link `not3://shutdown`, Cài đặt → Check-in). Cảm nhận cả ngày chỉ lưu trên máy (+ Sức khỏe nếu bật), chưa lên server
+- [x] Lịch làm việc (§3, `Services/Schedule/`): tự học tuần làm việc từ Lịch / GitHub / Jira / việc công việc. Có lọc nhiễu theo nguồn và chấm độ tin cậy chéo giữa các nguồn (leave-one-out, loại nguồn nhiễu). Mỗi ngày tự tính giờ check-in (giờ nghỉ trưa, tránh họp), một lần nhắc lại, giờ khép ngày (sau giờ làm / họp / việc hẹn) và nhận ra ngày nghỉ (theo tuần, ngày lễ, nghỉ phép, "Hôm nay nghỉ"). Thẻ "Not3 nhận ra lịch làm việc" áp dụng sau một chạm. Thông báo có nút "Dùng gợi ý" để check-in một chạm. Ngày quên khép tự khép vào sáng hôm sau. Server: migration `work_schedule` (`day_plans`, `users_due` / `users_poll_active` theo lịch, `users_checkin_retry_due`). Cài đặt → Lịch làm việc; Siri "Hôm nay nghỉ"
 
 Những mục cần bạn cung cấp hoặc quyết định nằm trong [`CAN_BO_SUNG.md`](CAN_BO_SUNG.md).

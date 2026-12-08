@@ -12,3 +12,5 @@
 "Quick note in ${applicationName}" = "Quick note in ${applicationName}";
 "Check in with ${applicationName}" = "Check in with ${applicationName}";
 "Open ${applicationName} check-in" = "Open ${applicationName} check-in";
+"Take today off in ${applicationName}" = "Take today off in ${applicationName}";
+"Day off in ${applicationName}" = "Day off in ${applicationName}";

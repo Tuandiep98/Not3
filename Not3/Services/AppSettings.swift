@@ -20,6 +20,14 @@ enum SettingsKey {
     static let shutdown = "shutdownEnabled"
     static let shutdownHour = "shutdownHour"
     static let shutdownMinute = "shutdownMinute"
+    /// "Lịch làm việc" (`ScheduleStore`): fixed / auto, the week (JSON), the last learning pass
+    /// (JSON), days set by hand, and the "Not3 nhận ra lịch làm việc" offer.
+    static let scheduleMode = "scheduleMode"
+    static let workSchedule = "workSchedule"
+    static let learnedSchedule = "learnedSchedule"
+    static let lastScheduleLearn = "lastScheduleLearn"
+    static let dayOverrides = "dayOverrides"
+    static let scheduleOfferDismissedAt = "scheduleOfferDismissedAt"
     static let appLock = "appLock"
     static let appLockDelay = "appLockDelaySeconds"
     // "Hiển thị khi khoá". Unset = follow the Face ID switch (see AppSettings).
@@ -82,6 +90,7 @@ enum AppSettings {
             SettingsKey.shutdown: true,
             SettingsKey.shutdownHour: 21,
             SettingsKey.shutdownMinute: 30,
+            SettingsKey.scheduleMode: ScheduleMode.fixed.rawValue,
             SettingsKey.appLock: false,
             SettingsKey.appLockDelay: 60,
         ])

@@ -14,6 +14,7 @@ Tổng quan nhanh:
 | E   | Kiểm thử trên máy thật, iOS 18, CI                                | iPhone, GitHub                       | 1 giờ     |
 | F   | Quyết định sản phẩm                                               | —                                    | tuỳ bạn   |
 | N   | Capability HealthKit + Journaling Suggestions, thử trên iPhone    | Apple Developer, iPhone              | 20 phút   |
+| W   | Lịch làm việc: migration + deploy `tick`, thử trên iPhone         | Supabase CLI, iPhone                 | 15 phút   |
 
 ---
 
@@ -519,6 +520,28 @@ App mới xin thêm 2 entitlement (`project.yml`): **HealthKit** và **Journalin
 | Cài đặt → Lịch → tắt một lịch | Sự kiện của lịch đó biến khỏi Buổi sáng sau khi quay lại |
 
 Gợi ý nhật ký không có trên simulator và iPad.
+
+### - [x] W1. Lịch làm việc: deploy server *trước* khi phát hành bản app mới
+
+Bản app có "Lịch làm việc" gửi thêm cột `schedule_mode` / `work_schedule` vào `profiles`. Server chưa có hai cột này sẽ từ chối lệnh cập nhật profile, nên phải chạy migration trước.
+
+```bash
+supabase db push                 # áp 20261208000000_work_schedule.sql (day_plans, users_due mới, nhắc lại check-in)
+supabase functions deploy tick   # push "Vẫn kịp check-in", check-in tính là xong khi đã có kế hoạch chiều
+```
+
+Kiểm tra trong SQL Editor: `select * from checkin_moments() limit 5;` chạy không lỗi.
+
+### - [ ] W2. Thử Lịch làm việc trên iPhone
+
+| Thử | Mong đợi |
+| --- | --- |
+| Cài đặt → Lịch làm việc → **Theo lịch làm việc** | Check-in nằm trong giờ nghỉ trưa; nếu trùng họp thì dời sang lúc trống |
+| Có ≥ 3 tuần dữ liệu Lịch / GitHub / Jira | Hôm nay hiện thẻ "Not3 nhận ra lịch làm việc của bạn"; bảng **Độ tin cậy của nguồn** đánh dấu repo hay lịch cá nhân là "Nhiễu · bỏ qua" |
+| Nhấn giữ thông báo check-in → **Dùng gợi ý** | Kế hoạch chiều được lưu, không mở app; không nhận "Vẫn kịp check-in" 45′ sau |
+| Menu góc trên Hôm nay → **Hôm nay nghỉ** (hoặc Siri "Hôm nay nghỉ") | Thẻ check-in ẩn, không có push trưa (server dùng `day_plans`) |
+| Để một ngày không khép, sáng hôm sau mở app | Ngày đó tự khép; việc công việc còn dở chuyển sang ngày làm kế tiếp, số lần "dời" không tăng |
+| Sự kiện "Nghỉ phép" / ngày lễ cả ngày trong Lịch | Hôm đó tính là ngày nghỉ, có nút **Vẫn làm** |
 
 ## F. Quyết định sản phẩm (còn mở trong doc kế hoạch)
 

@@ -27,7 +27,8 @@ enum CheckInPhase {
 
     init(_ s: WidgetSnapshot, at date: Date) {
         let sameDay = Calendar.current.isDate(s.day, inSameDayAs: date)
-        if sameDay && s.mood != nil {
+        // A plan saved with "Dùng gợi ý" has no feeling yet, only a check-in time.
+        if sameDay && (s.mood != nil || s.checkInAt != nil) {
             self = .planned
         } else if date >= s.checkInTime(on: date) {
             self = .waiting
