@@ -7,6 +7,8 @@ struct ChipButton: View {
     var systemImage: String?
     /// Colour of `systemImage` while the chip is off (a category's colour).
     var tint: Color?
+    /// Longer titles are cut with "…" (one line always; the row's width caps it anyway).
+    var maxTitleWidth: CGFloat?
     let action: () -> Void
 
     var body: some View {
@@ -23,6 +25,9 @@ struct ChipButton: View {
                     Circle().fill(tint).frame(width: 8, height: 8)
                 }
                 Text(title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: maxTitleWidth)
             }
             .font(.subheadline.weight(isOn ? .semibold : .regular))
             .foregroundStyle(isOn ? Color.black : Color.primary)
@@ -112,7 +117,7 @@ struct FlowLayout: Layout {
         for row in arrange(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = measure(subviews[index], width: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
@@ -126,10 +131,19 @@ struct FlowLayout: Layout {
         var height: CGFloat = 0
     }
 
+    /// Natural size, but never wider than the row: a long chip is offered the row's width
+    /// (and truncates) instead of running off the screen.
+    private func measure(_ subview: LayoutSubview, width: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        guard width.isFinite, ideal.width > width else { return ideal }
+        let fitted = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: min(fitted.width, width), height: fitted.height)
+    }
+
     private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
         var rows: [Row] = [Row()]
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = measure(subviews[index], width: width)
             let extra = rows[rows.count - 1].indices.isEmpty ? size.width : size.width + spacing
             if rows[rows.count - 1].width + extra > width, !rows[rows.count - 1].indices.isEmpty {
                 rows.append(Row())

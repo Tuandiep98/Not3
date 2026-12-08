@@ -81,9 +81,9 @@ Luồng này dựa trên nghiên cứu về theo dõi tiến độ và kế ho�
 1. **11:30** — `sync-integrations` kéo GitHub/Jira vào `external_items`.
 2. **11:45** — `build-checkin` gom dữ liệu buổi sáng, gọi AI tạo chip gợi ý (lỗi AI thì dùng luật SQL).
 3. **12:00** — gửi push qua APNs. Người dùng mở sheet, hoặc trả lời ngay trên thông báo / widget tương tác.
-4. **Sáng nay đã làm gì?** — chip gợi ý từ commit, PR, ticket Jira đã chuyển trạng thái, sự kiện lịch. Chạm để xác nhận, thêm chip nếu cần.
+4. **Sáng nay đã làm gì?** — chip gợi ý từ commit, PR, ticket Jira đã chuyển trạng thái, sự kiện lịch, tất cả được chọn sẵn. Nguồn có hơn 2 mục gom thành một chip ("GitHub · 9", chạm để bỏ cả nhóm, "GitHub · 5/9" khi bỏ một phần); **Xem từng mục** mở danh sách đầy đủ theo nguồn. Chip luôn một dòng, tiêu đề dài bị cắt.
 5. **Cảm nhận** — 3 mức: _Hiệu quả / Bình thường / Trống_.
-6. **Mục tiêu buổi chiều** — nếu sáng "Trống" hoặc chưa có việc phát triển bản thân, gợi ý 3 việc nhỏ; chọn 1–2.
+6. **Mục tiêu buổi chiều** — một danh sách xếp hạng (việc vừa gõ / nói → đang làm → hẹn sáng nay chưa xong → gợi ý AI → gợi ý theo danh mục → việc tồn từ trước → mục sáng chưa tick → hộp chờ), hiện 5 dòng đầu, mỗi dòng có lý do ("Đang làm", "Tồn 3 ngày", "Gợi ý AI · 25′"); phần còn lại ở **Xem thêm N việc** (tìm kiếm được). Phần giờ / thời lượng / dự phòng chỉ hiện sau khi chọn việc; chỉ 4 mốc giờ (mốc đề xuất, Tối nay, mốc trống sớm nhất) + **Giờ khác**. Câu nếu–thì và công tắc Thêm vào Lịch ghim trên nút Lưu.
 7. **Kế hoạch nếu–thì** — chip giờ (14:00 / 15:30 / 17:00 / Tối nay) + chip thời lượng (15 / 25 / 45 / 60 phút) → câu _"Lúc 14:00, mình sẽ học 20 từ vựng Anki trong 25 phút."_ Câu này được gửi lên Supabase, server lên lịch push nhắc. Công tắc **Thêm vào Lịch** mặc định bật.
    - Chip giờ đọc **Lịch + việc đã hẹn hôm nay**: mốc trùng họp hiện "14:00 · bận" và không được chọn sẵn; mốc trống hiện "15:10 · trống 50′"; thêm tối đa 2 chip khoảng trống mà các mốc của người dùng bỏ sót.
    - **Nếu lỡ giờ thì sao?** — một chip dự phòng (_Làm 10 phút / Dời sang lúc trống / Làm buổi tối / Để mai_), nối vào câu: _"… Nếu lỡ giờ, mình sẽ làm bản rút gọn 10 phút."_ Nhớ lựa chọn lần trước.

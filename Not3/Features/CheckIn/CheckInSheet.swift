@@ -38,6 +38,12 @@ struct CheckInSheet: View {
     @State private var draftText = ""
     @State private var isShowingVoice = false
     @State private var didLoad = false
+    /// Morning items typed in with "Thêm".
+    @State private var typedMorning: Set<String> = []
+    @State private var isShowingMorningList = false
+    @State private var isShowingAfternoonPicker = false
+    /// "Giờ khác": every time chip instead of the best few.
+    @State private var showsAllTimes = false
 
     private enum AddMode { case morning, afternoon }
 
@@ -48,10 +54,12 @@ struct CheckInSheet: View {
                     morningSection
                     moodSection
                     afternoonSection
-                    timeSection
-                    copingSection
-                    planCard
+                    if selectedTask != nil {
+                        timeSection
+                        copingSection
+                    }
                 }
+                .animation(.snappy, value: selectedTask)
                 .padding(.horizontal, 20)
                 .padding(.top, 6)
                 .padding(.bottom, 24)
@@ -61,14 +69,20 @@ struct CheckInSheet: View {
             }
             .background(Theme.groupedBackground)
             .safeAreaInset(edge: .bottom) {
-                Button(action: save) {
-                    Text("Lưu kế hoạch").font(.headline).frame(maxWidth: .infinity)
+                // The plan stays in sight while scrolling, right above the button that saves it.
+                VStack(spacing: 10) {
+                    planCard
+                    Button(action: save) {
+                        Text("Lưu kế hoạch").font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .appPrimaryButton()
+                    .disabled(mood == nil && selectedTask == nil && confirmedMorning.isEmpty)
                 }
-                .appPrimaryButton()
-                .disabled(mood == nil && selectedTask == nil && confirmedMorning.isEmpty)
                 .frame(maxWidth: 600)
                 .padding(.horizontal, 20)
+                .padding(.top, 8)
                 .padding(.bottom, 8)
+                .background(Theme.groupedBackground)
             }
             .navigationTitle("Check-in buổi trưa")
             .navigationBarTitleDisplayMode(.inline)
@@ -89,6 +103,16 @@ struct CheckInSheet: View {
             .sheet(isPresented: $isShowingVoice) {
                 VoiceCaptureSheet(onDone: applyVoice)
             }
+            .sheet(isPresented: $isShowingMorningList) {
+                MorningListSheet(entries: morningEntries, confirmed: $confirmedMorning)
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $isShowingAfternoonPicker) {
+                AfternoonPickerSheet(candidates: afternoonCandidates, selected: selectedTask) { picked in
+                    if selectedTask != picked { select(picked) }
+                }
+                .presentationDetents([.medium, .large])
+            }
         }
         .onAppear(perform: load)
         .task {
@@ -104,22 +128,68 @@ struct CheckInSheet: View {
 
     // MARK: Sections
 
+    /// One chip per busy source ("GitHub · 9"), single chips for the rest; the full list is one
+    /// tap away. All start ticked: untick what was not really this morning.
     private var morningSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let entries = morningEntries
+        let sourceChips = CheckInLayout.morningChips(entries)
+        let kept = entries.filter { confirmedMorning.contains($0.title) }.count
+        return VStack(alignment: .leading, spacing: 8) {
             SheetSectionHeader(
                 title: "Sáng nay đã làm",
-                subtitle: morningOptions.isEmpty
+                subtitle: entries.isEmpty
                     ? "Chạm \"Thêm\" để ghi lại việc buổi sáng"
-                    : "Gợi ý từ dữ liệu buổi sáng · chạm để xác nhận"
+                    : "Đã ghi nhận \(kept)/\(entries.count) mục · chạm để bỏ"
             )
             ChipGroupContainer {
-                ForEach(morningOptions, id: \.self) { item in
-                    ChipButton(title: item, isOn: confirmedMorning.contains(item)) {
-                        toggle(item, in: &confirmedMorning)
+                ForEach(sourceChips) { chip in
+                    if chip.isGroup {
+                        ChipButton(title: CheckInLayout.groupTitle(chip, confirmed: confirmedMorning),
+                                   isOn: chip.titles.contains { confirmedMorning.contains($0) },
+                                   systemImage: chip.group.systemImage) {
+                            confirmedMorning = CheckInLayout.toggling(chip, in: confirmedMorning)
+                        }
+                        .accessibilityHint("Chọn hoặc bỏ cả \(chip.titles.count) mục")
+                    } else if let title = chip.titles.first {
+                        ChipButton(title: title, isOn: confirmedMorning.contains(title),
+                                   systemImage: chip.group.systemImage, maxTitleWidth: 240) {
+                            toggle(title, in: &confirmedMorning)
+                        }
                     }
                 }
                 ChipButton(title: "Thêm", systemImage: "plus") { addingMode = .morning }
             }
+            if sourceChips.contains(where: \.isGroup) {
+                Button("Xem từng mục", systemImage: "list.bullet") { isShowingMorningList = true }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Theme.accentInk)
+            }
+        }
+    }
+
+    /// Morning items with where they came from.
+    private var morningEntries: [MorningEntry] {
+        let start = DayClock.startOfDay(Date())
+        var sources: [String: ExternalSource] = [:]
+        for item in externalItems where item.occurredAt >= start && sources[item.title] == nil {
+            sources[item.title] = item.source
+        }
+        let done = Set(tasks.filter { ($0.completedAt ?? .distantPast) >= start }.map(\.title))
+        return morningOptions.map { (title: String) -> MorningEntry in
+            let group: MorningGroup
+            if typedMorning.contains(title) {
+                group = .manual
+            } else if let source = sources[title] {
+                group = MorningGroup(source: source)
+            } else if done.contains(title) {
+                group = .tasks
+            } else if morningServerIds[title] != nil {
+                group = .suggestion
+            } else {
+                group = .manual
+            }
+            return MorningEntry(title: title, group: group)
         }
     }
 
@@ -148,35 +218,46 @@ struct CheckInSheet: View {
         }
     }
 
+    /// One ranked list (work in progress, AI, rules, older work, "Hộp chờ"): the best few as rows,
+    /// the rest behind "Xem thêm".
     private var afternoonSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SheetSectionHeader(title: "Chiều nay làm gì?", subtitle: "Việc sáng chưa xong, hoặc chọn một gợi ý")
-            let leftovers = leftoverFromMorning
-            if !leftovers.isEmpty {
-                Text("Chưa xong từ sáng")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ChipGroupContainer {
-                    ForEach(leftovers) { suggestion in
-                        ChipButton(title: suggestion.title, isOn: selectedTask == suggestion,
-                                   systemImage: "arrow.uturn.forward") {
-                            select(suggestion)
+        let all = afternoonCandidates
+        let (shown, hidden) = CheckInLayout.visible(all, selected: selectedTask)
+        return VStack(alignment: .leading, spacing: 8) {
+            SheetSectionHeader(title: "Chiều nay làm gì?", subtitle: "Chọn một việc")
+            if !shown.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(shown) { candidate in
+                        AfternoonRow(candidate: candidate, isOn: selectedTask == candidate.suggestion) {
+                            select(candidate.suggestion)
+                        }
+                        .padding(.horizontal, 14)
+                        if candidate.id != shown.last?.id {
+                            Divider().padding(.leading, 50)
                         }
                     }
-                }
-                Text("Gợi ý")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
-            }
-            ChipGroupContainer {
-                ForEach(suggestions.prefix(ChipCatalog.maxPerRow)) { suggestion in
-                    let style = CategoryAppearance.style(for: suggestion.category)
-                    ChipButton(title: suggestion.title, isOn: selectedTask == suggestion,
-                               systemImage: style?.symbol, tint: style?.color?.color) {
-                        select(suggestion)
+                    if hidden > 0 {
+                        Divider().padding(.leading, 14)
+                        Button {
+                            isShowingAfternoonPicker = true
+                        } label: {
+                            HStack {
+                                Text("Xem thêm \(hidden) việc")
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: Theme.minTouch)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.accentInk)
+                        .padding(.horizontal, 14)
                     }
                 }
+                .background(Theme.cardBackground, in: .rect(cornerRadius: 18))
+            }
+            ChipGroupContainer {
                 ChipButton(title: "Khác…", systemImage: "plus") { addingMode = .afternoon }
                 ChipButton(title: "Nói", systemImage: "mic") { isShowingVoice = true }
                     .accessibilityLabel("Nhập bằng giọng nói")
@@ -189,7 +270,7 @@ struct CheckInSheet: View {
             SheetSectionHeader(title: "Lúc mấy giờ, bao lâu?",
                                subtitle: busy.isEmpty ? nil : "Theo Lịch và việc đã hẹn hôm nay")
             ChipGroupContainer {
-                ForEach(timeOptions) { option in
+                ForEach(visibleTimeOptions) { option in
                     let chip = timeChip(option)
                     ChipButton(title: chip.title, isOn: selectedTime == option, systemImage: chip.symbol, tint: chip.tint) {
                         didPickTime = true
@@ -205,7 +286,13 @@ struct CheckInSheet: View {
                         }
                     }
                 }
-                AddTimeChip(onAdded: addTime)
+                if visibleTimeOptions.count < timeOptions.count {
+                    ChipButton(title: "Giờ khác", systemImage: "ellipsis") {
+                        withAnimation(.snappy) { showsAllTimes = true }
+                    }
+                } else {
+                    AddTimeChip(onAdded: addTime)
+                }
             }
             ChipGroupContainer {
                 ForEach(durationOptions, id: \.self) { minutes in
@@ -223,14 +310,19 @@ struct CheckInSheet: View {
                 }
                 AddDurationChip { duration = $0 }
             }
-            Text("Nhấn giữ một mốc để bỏ khỏi danh sách.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Toggle(isOn: $addToCalendar) {
-                Label("Thêm vào Lịch", systemImage: "calendar.badge.plus")
-            }
-            .padding(.top, 4)
         }
+    }
+
+    /// The picked time, "Tối nay" and the earliest free ones; "Giờ khác" shows them all.
+    private var visibleTimeOptions: [TimeOption] {
+        if showsAllTimes { return timeOptions }
+        let minutes = duration ?? ChipCatalog.preferredDuration
+        let free = Set(timeOptions.filter { option in
+            if case .free = CheckInPlanner.availability(at: option.date, duration: minutes, busy: busy,
+                                                        dayEnd: CheckInPlanner.dayEnd(option.date)) { return true }
+            return false
+        }.map(\.id))
+        return CheckInLayout.visibleTimes(timeOptions, selected: selectedTime, free: free)
     }
 
     /// "15:10 · trống 50′" / "14:00 · bận": whether the chip fits around meetings and other plans.
@@ -267,14 +359,29 @@ struct CheckInSheet: View {
     @ViewBuilder
     private var planCard: some View {
         if let task = selectedTask {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Kế hoạch nếu – thì").font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Kế hoạch nếu – thì").font(.footnote).foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Button {
+                        addToCalendar.toggle()
+                    } label: {
+                        Label(addToCalendar ? "Thêm vào Lịch" : "Không thêm vào Lịch",
+                              systemImage: addToCalendar ? "calendar.badge.checkmark" : "calendar")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(addToCalendar ? Theme.accentInk : Color.secondary)
+                    .accessibilityLabel("Thêm vào Lịch")
+                    .accessibilityValue(addToCalendar ? "Bật" : "Tắt")
+                }
                 Text(CheckInPlanner.sentence(task: task.title, time: selectedTime, duration: duration, coping: coping))
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.cardBackground, in: .rect(cornerRadius: 18))
             .transition(.opacity)
@@ -382,34 +489,56 @@ struct CheckInSheet: View {
 
     // MARK: Actions
 
-    /// Unfinished morning work that can move to the afternoon:
-    /// open tasks not yet planned for later today (incl. carried over), and morning chips left
-    /// unticked in "Sáng nay đã làm" (updates live as you tick / untick above).
-    private var leftoverFromMorning: [AfternoonSuggestion] {
+    /// Every afternoon option, ranked (`CheckInLayout.ranked`):
+    /// - open work: started, planned earlier today, or carried from an earlier day;
+    /// - morning items left unticked above (updates live as you tick / untick);
+    /// - typed / said, server (AI), category rules, "Hộp chờ".
+    private var afternoonCandidates: [AfternoonCandidate] {
         let now = Date()
-        var result: [AfternoonSuggestion] = []
-        var seen = Set<String>()
+        let start = DayClock.startOfDay(now)
+        var result: [AfternoonCandidate] = []
         for task in TodayList.tasks(tasks, now: now)
         where (task.status == .todo || task.status == .doing) && (task.plannedAt.map { $0 <= now } ?? true) {
-            guard seen.insert(task.title).inserted else { continue }
-            result.append(AfternoonSuggestion(title: task.title, category: task.category, source: task.source,
-                                              durationMinutes: task.durationMinutes, taskId: task.id))
-        }
-        let start = DayClock.startOfDay(now)
-        for title in morningOptions where !confirmedMorning.contains(title) {
-            guard seen.insert(title).inserted else { continue }
-            if let task = tasks.first(where: { $0.title == title }) {
-                result.append(AfternoonSuggestion(title: title, category: task.category, source: task.source,
-                                                  durationMinutes: task.durationMinutes, taskId: task.id))
-            } else if let item = externalItems.first(where: { $0.title == title && $0.occurredAt >= start }),
-                      ExternalSource.server.contains(item.source) {
-                result.append(AfternoonSuggestion(title: title, category: ChipStore.workCategoryName(chips), source: .integration,
-                                                  externalKey: "\(item.sourceRaw)|\(item.externalId)"))
+            let suggestion = AfternoonSuggestion(title: task.title, category: task.category, source: task.source,
+                                                 durationMinutes: task.durationMinutes, taskId: task.id)
+            if task.status == .doing {
+                result.append(AfternoonCandidate(suggestion: suggestion, reason: .doing, detail: "Đang làm"))
+            } else if let planned = task.plannedAt, planned >= start {
+                result.append(AfternoonCandidate(suggestion: suggestion, reason: .plannedToday,
+                                                 detail: "Hẹn \(DayClock.time(planned)) · chưa xong"))
             } else {
-                result.append(AfternoonSuggestion(title: title, category: nil, source: .manual))
+                let since = task.carriedSince ?? task.plannedAt ?? task.createdAt
+                result.append(AfternoonCandidate(suggestion: suggestion, reason: .carried,
+                                                 detail: CheckInLayout.carriedDetail(since: since, now: now)))
             }
         }
-        return result
+        for title in morningOptions where !confirmedMorning.contains(title) {
+            let suggestion: AfternoonSuggestion
+            if let task = tasks.first(where: { $0.title == title }) {
+                suggestion = AfternoonSuggestion(title: title, category: task.category, source: task.source,
+                                                 durationMinutes: task.durationMinutes, taskId: task.id)
+            } else if let item = externalItems.first(where: { $0.title == title && $0.occurredAt >= start }),
+                      ExternalSource.server.contains(item.source) {
+                suggestion = AfternoonSuggestion(title: title, category: ChipStore.workCategoryName(chips), source: .integration,
+                                                 externalKey: "\(item.sourceRaw)|\(item.externalId)")
+            } else {
+                suggestion = AfternoonSuggestion(title: title, category: nil, source: .manual)
+            }
+            result.append(AfternoonCandidate(suggestion: suggestion, reason: .morningLeftover, detail: "Chưa tick sáng nay"))
+        }
+        for suggestion in suggestions {
+            let minutes = suggestion.durationMinutes.map { " · \($0)′" } ?? ""
+            if suggestion.serverId != nil {
+                result.append(AfternoonCandidate(suggestion: suggestion, reason: .ai, detail: "Gợi ý AI" + minutes))
+            } else if suggestion.taskId != nil {
+                result.append(AfternoonCandidate(suggestion: suggestion, reason: .backlog, detail: "Hộp chờ"))
+            } else if suggestion.category == nil {
+                result.append(AfternoonCandidate(suggestion: suggestion, reason: .typed, detail: nil))
+            } else {
+                result.append(AfternoonCandidate(suggestion: suggestion, reason: .rule, detail: suggestion.category))
+            }
+        }
+        return CheckInLayout.ranked(result)
     }
 
     private func select(_ suggestion: AfternoonSuggestion) {
@@ -428,6 +557,7 @@ struct CheckInSheet: View {
         switch mode {
         case .morning:
             if !morningOptions.contains(text) { morningOptions.append(text) }
+            typedMorning.insert(text)
             confirmedMorning.insert(text)
         case .afternoon:
             addCustomTask(text)
@@ -476,6 +606,7 @@ struct CheckInSheet: View {
     }
 
     private func removeTime(_ option: TimeOption, slot: Int) {
+        showsAllTimes = true
         timeSlotsRaw = ChipStore.removing(slot, from: timeSlotsRaw)
         timeOptions.removeAll { $0 == option }
         if selectedTime == option { selectedTime = timeOptions.first }
